@@ -1,39 +1,85 @@
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Numerics;
 using System.Runtime.InteropServices;
 namespace WinBox;
 
 sealed class LiquidGlass:IDisposable {
  Bitmap? layer;
- (Rectangle,int,int,int,Palette) key;
- int[] pixels=[],source=[];
+ (Rectangle Bounds,int Radius,int Version,int Transparency,Palette Style,bool Liquid) key;
+ int[] pixels=[],tint=[];
  public void Dispose(){layer?.Dispose();}
  public void Paint(Graphics g,Rectangle bounds,int radius){
-  var next=(bounds,radius,Glass.Version,Program.Transparency,Program.Current);
+  var next=(bounds,radius,Glass.Version,Program.Transparency,Program.Current,Program.Liquid);
   if(layer==null||key!=next){
-   if(layer?.Size!=bounds.Size){
-    layer?.Dispose();layer=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format32bppArgb);
-    pixels=new int[bounds.Width*bounds.Height];source=new int[pixels.Length];
+   bool resize=layer?.Size!=bounds.Size;
+   if(resize){
+    layer?.Dispose();layer=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format32bppPArgb);
+    pixels=new int[bounds.Width*bounds.Height];
    }
-   using(var canvas=Graphics.FromImage(layer))Glass.Paint(canvas,bounds,Program.Dark);
-   Refract(layer,radius);key=next;
+   int alpha=(int)Math.Round(255*(100-Program.Transparency)/100d);
+   if(resize||key.Transparency!=Program.Transparency||key.Style!=Program.Current)
+    BuildTint(layer!,alpha);
+   using(var canvas=Graphics.FromImage(layer!))Glass.PaintWallpaper(canvas,bounds);
+   if(alpha>0||Program.Liquid){
+    var data=layer!.LockBits(new(Point.Empty,bounds.Size),ImageLockMode.ReadWrite,PixelFormat.Format32bppPArgb);
+    try{
+     Marshal.Copy(data.Scan0,pixels,0,pixels.Length);
+     if(alpha>0)Blend(pixels,tint,255-alpha);
+     if(Program.Liquid){
+      if(resize||!key.Liquid||key.Radius!=radius)BuildBevel(bounds.Width,bounds.Height,radius);
+      Refract(bounds.Width);
+     }else if(key.Liquid){bevel=[];edge=[];}
+     Marshal.Copy(pixels,0,data.Scan0,pixels.Length);
+    }finally{layer.UnlockBits(data);}
+   }
+   key=next;
   }
   var state=g.Save();
-  g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
-  g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
-  g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
-  g.DrawImageUnscaled(layer,0,0);
+  g.CompositingMode=CompositingMode.SourceCopy;
+  g.DrawImageUnscaled(layer!,0,0);
   g.Restore(state);
  }
- // Refract only the bevel. The interior remains the cached, continuous wallpaper.
- void Refract(Bitmap image,int radius){
-  int w=image.Width,h=image.Height;
-  var data=image.LockBits(new(0,0,w,h),ImageLockMode.ReadWrite,PixelFormat.Format32bppArgb);
-  try{
-   Marshal.Copy(data.Scan0,source,0,source.Length);
-   Array.Copy(source,pixels,source.Length);
+ // Tint is anchored to the window. Moving it only changes the wallpaper beneath.
+ void BuildTint(Bitmap image,int alpha){
+  if(alpha==0){tint=[];return;}
+  if(tint.Length!=pixels.Length)tint=new int[pixels.Length];
+  var rect=new Rectangle(Point.Empty,image.Size);
+  using(var canvas=Graphics.FromImage(image)){
+   canvas.CompositingMode=CompositingMode.SourceCopy;
+   using var brush=new LinearGradientBrush(rect,Color.FromArgb(alpha,Program.Current.Start),
+    Color.FromArgb(alpha,Program.Current.End),75f);
+   canvas.FillRectangle(brush,rect);
+  }
+  var data=image.LockBits(rect,ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
+  try{Marshal.Copy(data.Scan0,tint,0,tint.Length);}
+  finally{image.UnlockBits(data);}
+ }
+ // Premultiplied channels: tint + round(wallpaper * weight / 255).
+ static void Blend(Span<int> image,ReadOnlySpan<int> overlay,int weight){
+  var dst=MemoryMarshal.AsBytes(image);
+  var src=MemoryMarshal.AsBytes(overlay);
+  var factor=new Vector<ushort>((ushort)weight);
+  var half=new Vector<ushort>(128);
+  Vector<ushort> Scale(Vector<ushort> v){
+   var product=v*factor+half;
+   return (product+(product>>8))>>8;
+  }
+  int i=0;
+  for(;i<=dst.Length-Vector<byte>.Count;i+=Vector<byte>.Count){
+   Vector.Widen(new Vector<byte>(dst[i..]),out var lo,out var hi);
+   (Vector.Narrow(Scale(lo),Scale(hi))+new Vector<byte>(src[i..])).CopyTo(dst[i..]);
+  }
+  for(;i<dst.Length;i++)dst[i]=(byte)(src[i]+(dst[i]*weight+127)/255);
+ }
+ readonly record struct Sample(int Dest,int Index,float Fx,float Fy,float Gain,float Shine);
+ Sample[] bevel=[];
+ int[] edge=[];
+ void BuildBevel(int w,int h,int radius){
+   var samples=new List<Sample>((w+h)*36);
    float r=Math.Min(radius,h/2f);
    int band=Math.Max(19,(int)r+2);
-   Parallel.For(0,h,y=>{
+   for(int y=0;y<h;y++){
     float dy=y+.5f-h/2f,ay=Math.Abs(dy)-h/2f+r;
     for(int x=0;x<w;x++){
      if(y>=band&&y<h-band&&x==band&&w>band*2)x=w-band;
@@ -56,15 +102,22 @@ sealed class LiquidGlass:IDisposable {
      float shine=rim*(.24f+.62f*Math.Abs(light))+.16f*t*t*Math.Max(light,0);
      float shade=(.08f+.12f*Math.Max(0,-light))*t*t*(1-rim);
      float gain=(1-shade)*(1-shine);
-     int Channel(int shift){
-      float a=(source[index]>>shift&255)*(1-fx)+(source[index+1]>>shift&255)*fx;
-      float b=(source[index+w]>>shift&255)*(1-fx)+(source[index+w+1]>>shift&255)*fx;
-      return (int)Math.Clamp((a*(1-fy)+b*fy)*gain+255*shine+.5f,0,255);
-     }
-     pixels[y*w+x]=(-1<<24)|(Channel(16)<<16)|(Channel(8)<<8)|Channel(0);
+     samples.Add(new(y*w+x,index,fx,fy,gain,shine));
     }
-   });
-   Marshal.Copy(pixels,0,data.Scan0,pixels.Length);
-  }finally{image.UnlockBits(data);}
+   }
+   bevel=samples.ToArray();edge=new int[bevel.Length];
+ }
+ void Refract(int w){
+  // Compute all outputs before writing any source pixels, including at corners.
+  for(int i=0;i<bevel.Length;i++){
+   var s=bevel[i];int index=s.Index;
+   int Channel(int shift){
+    float a=(pixels[index]>>shift&255)*(1-s.Fx)+(pixels[index+1]>>shift&255)*s.Fx;
+    float b=(pixels[index+w]>>shift&255)*(1-s.Fx)+(pixels[index+w+1]>>shift&255)*s.Fx;
+    return (int)Math.Clamp((a*(1-s.Fy)+b*s.Fy)*s.Gain+255*s.Shine+.5f,0,255);
+   }
+   edge[i]=(-1<<24)|(Channel(16)<<16)|(Channel(8)<<8)|Channel(0);
+  }
+  for(int i=0;i<bevel.Length;i++)pixels[bevel[i].Dest]=edge[i];
  }
 }

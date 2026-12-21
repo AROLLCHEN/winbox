@@ -63,7 +63,11 @@ static class Glass {
    }
    // Keep the original 24 px sigma at 50%. Zero bypasses downsampling and convolution.
    if(Program.Blur>0)Gaussian(small,Program.Blur*0.48/divisor);
-   var result=divisor==1?(Bitmap)small.Clone():new Bitmap(small,bounds.Size);
+   var result=new Bitmap(bounds.Width,bounds.Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+   using(var g=Graphics.FromImage(result)){
+    g.Clear(Color.Black);
+    g.DrawImage(small,0,0,bounds.Width,bounds.Height);
+   }
    old.Image?.Dispose();walls[bounds]=(id,result);Version++;
    foreach(Form f in Application.OpenForms)f.Invalidate();
 
@@ -116,24 +120,17 @@ static class Glass {
   double tint=(L(palette.Start)+L(palette.End))/2;
   return sum/count*opacity+tint*(100-opacity)>12500;
  }
- public static void Paint(Graphics g,Rectangle bounds,bool dark){
-  g.Clear(Color.SlateGray);
+ public static void PaintWallpaper(Graphics g,Rectangle bounds){
+  g.CompositingMode=CompositingMode.SourceCopy;
+  g.InterpolationMode=InterpolationMode.NearestNeighbor;
+  g.PixelOffsetMode=PixelOffsetMode.Half;
+  if(!walls.Keys.Any(screen=>screen.Contains(bounds)))g.Clear(Color.SlateGray);
   foreach(var (screen,entry) in walls){
    var part=Rectangle.Intersect(bounds,screen);
-   if(part.IsEmpty)continue;
+   if(part.Width<=0||part.Height<=0)continue;
    var dest=part;dest.Offset(-bounds.X,-bounds.Y);
    part.Offset(-screen.X,-screen.Y);
-   var state=g.Save();
-   g.InterpolationMode=InterpolationMode.NearestNeighbor;
-   g.PixelOffsetMode=PixelOffsetMode.Half;
    g.DrawImage(entry.Image,dest,part,GraphicsUnit.Pixel);
-   g.Restore(state);
   }
-  int alpha=(int)Math.Round(255*(100-Program.Transparency)/100d);
-  if(alpha==0)return;
-  using var tint=new LinearGradientBrush(new Rectangle(Point.Empty,bounds.Size),
-   Color.FromArgb(alpha,Program.Current.Start),
-   Color.FromArgb(alpha,Program.Current.End),75f);
-  g.FillRectangle(tint,0,0,bounds.Width,bounds.Height);
  }
 }

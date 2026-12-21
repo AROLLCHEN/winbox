@@ -28,10 +28,12 @@ partial class Fence {
   int local=x-LeftPad;
   if(local<0||local>=Cell)return;
   int column=local<NameWidth?0:local<NameWidth+DateWidth?1:local<Cell-SizeWidth?2:3;
+  bool reverseNames=column==0&&b.SortColumn==0;
   b.Descending=b.SortColumn==column?!b.Descending:column is 1 or 3;
   b.SortColumn=column;
   string? focused=focus>=0&&focus<paths.Count?paths[focus]:null;
-  paths=Sorted(paths);scroll=0;pressed=-1;focus=anchor=focused==null?-1:paths.IndexOf(focused);
+  if(reverseNames)paths.Reverse();else paths=Sorted(paths);
+  scroll=0;pressed=-1;focus=anchor=focused==null?-1:paths.IndexOf(focused);
   Program.Save();Invalidate();
  }
  int DateWidth=>Cell>=500?148:Cell>=370?100:0;

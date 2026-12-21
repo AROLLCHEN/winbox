@@ -1,0 +1,92 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+namespace WinBox;
+
+partial class Fence {
+ // A retained opaque frame handles expose events. Compare interaction state only
+ // for visible slots so multi-select and moving the pointer never scan the folder.
+ readonly record struct Scene(Rectangle Bounds,int Dpi,int Version,Palette Style,int Alpha,bool Liquid,
+  int Radius,bool Bright,string Title,string? Folder,bool Back,bool Closed,bool Details,int Sort,bool Descending,
+  int Scroll,int Count,int Button,bool Drop,bool Unavailable,Rectangle Marquee,string? Edit);
+ Scene? scene;
+ Bitmap? frame;
+ readonly record struct Slot(string Path,Metadata Info,bool Selected,bool Hover);
+ Slot[] slots=[];
+ readonly Dictionary<string,(Metadata Info,Bitmap Image)> labels=[];
+ readonly Queue<string> labelOrder=[];
+ (Size,int,bool,Color) labelStyle;
+ void ClearLabels(){
+  foreach(var label in labels.Values)label.Image.Dispose();
+  labels.Clear();labelOrder.Clear();
+ }
+ void DisposeFrame(){
+  frame?.Dispose();frame=null;ClearLabels();
+ }
+ protected override void OnPaintBackground(PaintEventArgs e){} // The frame covers the entire clip.
+ protected override void OnPaint(PaintEventArgs e){
+  if(Width<=0||Height<=0)return;
+  if(frame?.Size!=ClientSize){
+   frame?.Dispose();frame=new Bitmap(Width,Height,PixelFormat.Format32bppPArgb);scene=null;
+  }
+  bool bright=Glass.IsBright(Bounds,!dark);
+  int button=new Rectangle(10,10,32,32).Contains(mouse)?1:new Rectangle(Width-82,10,32,32).Contains(mouse)?2:
+   new Rectangle(Width-45,10,32,32).Contains(mouse)?3:0;
+  var next=new Scene(Bounds,DeviceDpi,Glass.Version,Program.Current,Program.Transparency,Program.Liquid,
+   b.Radius,bright,b.Name,current,history.Count>0,b.Closed,b.Details,b.SortColumn,b.Descending,scroll,
+   paths.Count,button,over,unavailable,mode==4?marquee:Rectangle.Empty,editingPath);
+  bool full=scene!=next;
+  int first=scroll*Columns,count=b.Closed?0:Math.Clamp(paths.Count-first,0,Page*Columns);
+  if(slots.Length!=count){slots=new Slot[count];full=true;}
+  var dirty=full?ClientRectangle:Rectangle.Empty;
+  for(int j=0;j<count;j++){
+   string path=paths[first+j];var tile=Tile(first+j);
+   var slot=new Slot(path,metadata.GetValueOrDefault(path),selected.Contains(path),tile.Contains(mouse));
+   if(slots[j]==slot)continue;
+   slots[j]=slot;
+   if(!full)dirty=dirty.IsEmpty?tile:Rectangle.Union(dirty,tile);
+  }
+  if(!dirty.IsEmpty){
+   using var g=Graphics.FromImage(frame);
+   if(!full)g.SetClip(dirty);
+   DrawBox(g,dirty,bright);scene=next;
+  }
+  var canvas=e.Graphics;
+  var state=canvas.Save();
+  canvas.CompositingMode=CompositingMode.SourceCopy;
+  canvas.DrawImageUnscaled(frame,0,0);
+  canvas.Restore(state);
+ }
+ void DrawFile(Graphics g,string path,Rectangle r,Color ink){
+  var style=(r.Size,DeviceDpi,b.Details,ink);
+  if(labelStyle!=style){ClearLabels();labelStyle=style;}
+  bool editing=editingPath==path;
+  var info=metadata.GetValueOrDefault(path);
+  if(!editing&&labels.TryGetValue(path,out var cached)&&cached.Info==info){
+   g.DrawImageUnscaled(cached.Image,r.Location);return;
+  }
+  var image=new Bitmap(r.Width,r.Height,PixelFormat.Format32bppPArgb);
+  using(var canvas=Graphics.FromImage(image)){
+   canvas.SmoothingMode=SmoothingMode.AntiAlias;
+   if(b.Details)DrawDetails(canvas,path,new(Point.Empty,r.Size),ink);
+   else{
+    int y=(r.Height-58)/2;
+    canvas.DrawImageUnscaled(IconFor(path),(r.Width-32)/2,y);
+    string name=Path.GetFileName(path);
+    if(name.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".url",StringComparison.OrdinalIgnoreCase))name=Path.GetFileNameWithoutExtension(name);
+    if(!editing)Glass.Text(canvas,name,Font,new(4,y+37,r.Width-8,21),ink);
+   }
+  }
+  g.DrawImageUnscaled(image,r.Location);
+  if(editing){image.Dispose();return;}
+  if(labels.TryGetValue(path,out var prior))prior.Image.Dispose();
+  else labelOrder.Enqueue(path);
+  labels[path]=(info,image);
+  // Cap the cache at three pages or 8 MiB. Dictionary slots can be reused
+  // immediately, so enumeration order isn't a valid eviction order.
+  int limit=Math.Clamp(3*Page*Columns,1,Math.Max(1,2048*1024/(r.Width*r.Height)));
+  while(labels.Count>limit){
+   var key=labelOrder.Dequeue();
+   labels[key].Image.Dispose();labels.Remove(key);
+  }
+ }
+}

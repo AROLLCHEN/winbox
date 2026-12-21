@@ -108,6 +108,11 @@ partial class Fence {
   Assert(paths.Select(p=>ReadInfo(p).Kind).SequenceEqual(paths.Select(p=>ReadInfo(p).Kind).Order()),"type");
   SortAt(Width-45);
   Assert(paths.First()==FileAt("file10.txt"),"size");
+  File.WriteAllText(note,new string('x',5000));
+  Wait(()=>!loading&&paths.First()==note&&ReadInfo(note).Bytes==5000,"live size reorder");
+  Assert(paths.SequenceEqual(Sorted(paths)),"incremental order matches full sort");
+  File.WriteAllText(note,"sample");
+  Wait(()=>!loading&&paths.First()==FileAt("file10.txt"),"live reverse reorder");
   ClearItems();mouse=new(-1,-1);
   OnPaint(new PaintEventArgs(g,ClientRectangle));
   using var clean=(Bitmap)img.Clone();
@@ -117,6 +122,12 @@ partial class Fence {
   for(int y=0;y<Height;y++)for(int x=0;x<Width;x++)if(clean.GetPixel(x,y)!=img.GetPixel(x,y)){if(diffs++<4)Console.WriteLine($"{x},{y} {clean.GetPixel(x,y)} {img.GetPixel(x,y)}");same=false;}
   Console.WriteLine(diffs);
   Assert(same,"no hover residue");
+  using(var original=(Bitmap)img.Clone()){
+   var old=Location;Location=new Point(Left+32,Top+46);
+   OnPaint(new PaintEventArgs(g,ClientRectangle));
+   Location=old;OnPaint(new PaintEventArgs(g,ClientRectangle));
+   Assert(Enumerable.Range(0,Width).All(x=>original.GetPixel(x,8)==img.GetPixel(x,8)),"drag back restores bevel");
+  }
   if(output!=null)img.Save(Path.Combine(output,"WinBox-Sort.png"));
   var saved=System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(Path.Combine(root,"..","test.json")))!;
   Assert(saved.Boxes[0].SortColumn==3&&saved.Boxes[0].Descending,"saved sort");
@@ -153,5 +164,8 @@ partial class Fence {
    Assert(HasInk(Label(0))&&HasInk(Label(3)),"uniform icon labels "+bright);
   }
   walls.Clear();
+  ResetView();b.Folder=null;SetDetails(false);Program.SetTransparency(35);
+  OnPaint(new PaintEventArgs(g,ClientRectangle));
+  if(output!=null)img.Save(Path.Combine(output,"WinBox-empty.png"));
  }
 }

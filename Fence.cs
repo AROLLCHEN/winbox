@@ -62,7 +62,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   menu=Program.Menu(b);AllowDrop=true;
   DragEnter+=DragFeedback;DragOver+=DragFeedback;DragDrop+=DropFiles;
   DragLeave+=(_,_)=>{over=false;Invalidate();};
-  FormClosed+=(_,_)=>{lens.Dispose();if(front==this)front=null;foreach(var i in icons.Values)i.Dispose();menu.Dispose();heading.Dispose();small.Dispose();symbol.Dispose();tip.Dispose();};
+  FormClosed+=(_,_)=>{DisposeFrame();lens.Dispose();if(front==this)front=null;foreach(var i in icons.Values)i.Dispose();menu.Dispose();heading.Dispose();small.Dispose();symbol.Dispose();tip.Dispose();};
   UpdateTitle();
  }
  public void Theme(bool value){dark=value;Invalidate();}
@@ -213,11 +213,9 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   using var stroke=new Pen(rim,1.35f);
   g.DrawPath(stroke,shape);
  }
- protected override void OnPaint(PaintEventArgs e){
-  var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-  if(Program.Liquid)lens.Paint(g,Bounds,b.Radius);
-  else Glass.Paint(g,Bounds,dark);
-  bool bright=Glass.IsBright(Bounds,!dark);
+ void DrawBox(Graphics g,Rectangle clip,bool bright){
+  g.SmoothingMode=SmoothingMode.AntiAlias;
+  lens.Paint(g,Bounds,b.Radius);
   Color ink=bright?Color.FromArgb(12,20,32):Color.White;
   Color wash=Color.FromArgb(bright?20:32,ink);
   using var edge=new Pen(Color.FromArgb(over?230:84,Color.White),over?3:1);
@@ -244,20 +242,10 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   }
   for(int i=scroll*Columns;i<Math.Min(paths.Count,(scroll+Page)*Columns);i++){
    var r=Tile(i);
-   if(!e.ClipRectangle.IntersectsWith(r))continue;
-   bool chosen=selected.Contains(paths[i]);
-   if(chosen)PaintSelection(g,r,bright);
+   if(!clip.IntersectsWith(r))continue;
+   if(selected.Contains(paths[i]))PaintSelection(g,r,bright);
    else if(r.Contains(mouse))Glass.Pill(g,Rectangle.Inflate(r,-2,-2),12,wash);
-   if(b.Details){DrawDetails(g,paths[i],r,ink);continue;}
-   int y=r.Y+(r.Height-58)/2;
-   g.DrawImageUnscaled(IconFor(paths[i]),r.X+(Cell-32)/2,y);
-   string name=Path.GetFileName(paths[i]);
-   if(name.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".url",StringComparison.OrdinalIgnoreCase))name=Path.GetFileNameWithoutExtension(name);
-   if(editingPath!=paths[i]){
-    Rectangle captionRect=new(r.X+4,y+37,Cell-8,21);
-
-    Glass.Text(g,name,Font,captionRect,ink);
-   }
+   DrawFile(g,paths[i],r,ink);
   }
   if(mode==4&&!marquee.IsEmpty){
    using var fill=new SolidBrush(Color.FromArgb(42,116,124,131));
@@ -271,7 +259,12 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   for(int d=5;d<=10;d+=5)g.DrawLine(pen,Width-10-d,Height-10,Width-10,Height-10-d);
  }
  void Fold(){b.Closed=!b.Closed;Place();Program.Save();}
- protected override void OnMouseWheel(MouseEventArgs e){if(editor!=null)return;scroll=Math.Clamp(scroll-Math.Sign(e.Delta),0,Max);Invalidate();}
+ protected override void OnMouseWheel(MouseEventArgs e){
+  if(editor!=null)return;
+  int next=Math.Clamp(scroll-Math.Sign(e.Delta),0,Max);
+  if(next==scroll)return;
+  scroll=next;Invalidate(new Rectangle(0,ContentTop,Width,Height-ContentTop));
+ }
  protected override void OnMouseLeave(EventArgs e){mouse=new(-1,-1);tip.SetToolTip(this,null);Invalidate();}
  protected override void OnDeactivate(EventArgs e){
   base.OnDeactivate(e);
@@ -350,9 +343,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    _=>b.Details&&e.Y>=Header&&e.Y<ContentTop?Cursors.Hand:e.Y<Header?(e.X>Width-86?Cursors.Hand:Cursors.SizeAll):index>=0?Cursors.Hand:Cursors.Default
   };
   if(e.Button!=MouseButtons.Left){
-   if(Program.Liquid){
-    if(old!=index||previous.Y<Header||mouse.Y<Header)Invalidate();
-   }else if(old!=index||previous.Y<Header||mouse.Y<Header){
+   if(old!=index||previous.Y<Header||mouse.Y<Header){
     if(old>=0)Invalidate(Tile(old));
     if(index>=0)Invalidate(Tile(index));
     if(previous.Y<Header||mouse.Y<Header)Invalidate(new Rectangle(0,0,Width,Header));

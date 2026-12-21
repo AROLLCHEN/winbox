@@ -35,13 +35,14 @@ partial class Fence {
  internal void ApplyListing(Dictionary<string,Metadata> next){
   if(editor!=null&&!finishing)return;
   bool sameNames=paths.Count==next.Count;
-  bool changed=false;
+  int changes=0;
+  string? changed=null;
   if(sameNames){
    foreach(string path in paths){
     if(!next.TryGetValue(path,out var item)){sameNames=false;break;}
-    if(!metadata.TryGetValue(path,out var old)||item!=old)changed=true;
+    if(!metadata.TryGetValue(path,out var old)||item!=old){changes++;changed=path;}
    }
-   if(sameNames&&!changed)return;
+   if(sameNames&&changes==0)return;
   }
   foreach(var path in icons.Keys.ToArray()){
    if(next.TryGetValue(path,out var item)&&metadata.TryGetValue(path,out var old)&&item==old)continue;
@@ -55,8 +56,28 @@ partial class Fence {
     names.OrderByDescending(p=>next[p].Folder).ThenBy(p=>Path.GetFileName(p)).ToList();
    Fill(list);
   }else{
-   if(b.SortColumn>0)paths=Sorted(paths);
+   if(b.SortColumn>0&&changes==1)Reposition(changed!);
+   else if(b.SortColumn>0)paths=Sorted(paths);
    Invalidate();
   }
+ }
+ // A write usually changes one row. The other rows are still sorted.
+ void Reposition(string path){
+  var item=metadata[path];
+  paths.Remove(path);
+  int low=0,high=paths.Count;
+  while(low<high){
+   int mid=low+(high-low)/2;
+   var other=metadata[paths[mid]];
+   int cmp=b.SortColumn switch{
+    1=>item.Modified.CompareTo(other.Modified),
+    2=>Comparer<string>.Default.Compare(item.Kind,other.Kind),
+    _=>item.Bytes.CompareTo(other.Bytes)
+   };
+   if(b.Descending)cmp=-cmp;
+   if(cmp==0)cmp=Natural.Compare(Path.GetFileName(path),Path.GetFileName(paths[mid]));
+   if(cmp<0)high=mid;else low=mid+1;
+  }
+  paths.Insert(low,path);
  }
 }
