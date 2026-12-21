@@ -66,4 +66,3 @@ static class Glass {
   g.FillRectangle(tint,0,0,bounds.Width,bounds.Height);
  }
 }
-

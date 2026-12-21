@@ -76,8 +76,8 @@ static class DesktopIcons {
    // Explorer's View > Show desktop icons command.
    if(SendMessageTimeoutW(view,0x111,0x7402,0,2,1200,out _)==0)return false;
    if(IsWindowVisible(list)==hide)return false;
-   changed=hide;
   }
+  changed=hide;
   return true;
  }
  public static void Restore(){if(changed&&Hidden==true)Set(false);}

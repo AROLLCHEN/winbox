@@ -11,6 +11,7 @@ class Settings {
  public bool Dark {get;set;}
  public string? Style {get;set;}
  public int? Transparency {get;set;}
+ public bool SnapEnabled {get;set;}=true;
  public bool HideIcons {get;set;}
  public List<Layout> Boxes{get;set;}=[];
  public Dictionary<string,int> Pins{get;set;}=new();
@@ -51,6 +52,10 @@ static class Program {
  static void ShowBox(Layout b){
  var w=new Fence(b);windows.Add(w);w.Theme(Dark);w.Show();w.Attach();
  }
+ public static Rectangle Align(Fence current,Rectangle bounds,bool resize){
+  if(!config.SnapEnabled||Control.ModifierKeys.HasFlag(Keys.Alt))return bounds;
+  return Snap.Align(bounds,area,windows.Where(w=>w!=current&&w.Visible).Select(w=>w.Bounds),resize);
+ }
  public static void Save(){
  try{Directory.CreateDirectory(Path.GetDirectoryName(file)!);File.WriteAllText(file+".tmp",JsonSerializer.Serialize(config));File.Move(file+".tmp",file,true);}
  catch(Exception e){tray.ShowBalloonTip(3000,"布局保存失败",e.Message,ToolTipIcon.Warning);}
@@ -72,7 +77,11 @@ static class Program {
  m.Items.Add(host);
  var toggle=new ToolStripMenuItem("隐藏桌面图标");
  m.Items.Add(toggle);
+ var align=new ToolStripMenuItem("动态对齐"){ToolTipText="按住 Alt 临时取消吸附"};
+ m.Items.Add(align);
+ align.Click+=(_,_)=>{config.SnapEnabled=!config.SnapEnabled;Save();};
  m.Opening+=(_,_)=>{
+  align.Checked=config.SnapEnabled;
   var hidden=DesktopIcons.Hidden;
   toggle.Enabled=hidden.HasValue;
   toggle.Text=hidden==true?"显示桌面图标":"隐藏桌面图标";
@@ -82,7 +91,8 @@ static class Program {
   bool hide=toggle.Text=="隐藏桌面图标";
   if(!DesktopIcons.Set(hide)){MessageBox.Show("无法切换桌面图标，请检查资源管理器。","WinBox");return;}
   config.HideIcons=hide;Save();
- }; if(box!=null)m.Items.Add("重命名分区",null,(_,_)=>{
+ };
+ if(box!=null)m.Items.Add("重命名分区",null,(_,_)=>{
  var n=Microsoft.VisualBasic.Interaction.InputBox("分区名称","WinBox",box.Name).Trim();
  if(n.Length>0){box.Name=n;Save();windows[config.Boxes.IndexOf(box)].UpdateTitle();}});
  m.Items.Add("新建分区",null,(_,_)=>{
@@ -111,6 +121,3 @@ static class Program {
  }catch(IOException){}catch(UnauthorizedAccessException){}
  }
 }
-
-
-

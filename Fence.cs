@@ -144,8 +144,15 @@ class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos(nint h,
   Invalidate();
   if(e.Button!=MouseButtons.Left)return;
   int dx=Cursor.Position.X-start.X,dy=Cursor.Position.Y-start.Y;
-  if(mode==1){b.X=initial.X+dx;b.Y=initial.Y+dy;Place();}
-  else if(mode==2){b.W=initial.Width+dx;b.H=initial.Height+dy;Place();}
+  if(mode is 1 or 2){
+   var r=initial;
+   if(mode==1)r.Offset(dx,dy);
+   else r.Size=new Size(Math.Clamp(initial.Width+dx,260,Screen.PrimaryScreen!.WorkingArea.Right-initial.Left),Math.Clamp(initial.Height+dy,152,Screen.PrimaryScreen!.WorkingArea.Bottom-initial.Top));
+   r=Program.Align(this,r,mode==2);
+   if(mode==1){b.X=r.X;b.Y=r.Y;}
+   else{b.W=r.Width;b.H=r.Height;}
+   Place();
+  }
   else if(mode==3)scroll=Math.Clamp((e.Y-Header)*Rows/(Height-Header-22)-Page/2,0,Max);
   else if(pressed>=0&&pressed<paths.Count&&Math.Abs(dx)+Math.Abs(dy)>6){
    string path=paths[pressed];pressed=-1;
