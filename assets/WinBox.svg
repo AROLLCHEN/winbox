@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="inside" x2=".9" y2=".9">
+      <stop stop-color="#15b9f2"/><stop offset=".5" stop-color="#1549c5"/><stop offset="1" stop-color="#1f246e"/>
+    </linearGradient>
+    <linearGradient id="tab" x2=".2" y2="1">
+      <stop stop-color="#7efff2"/><stop offset=".48" stop-color="#17d8f8"/><stop offset="1" stop-color="#0082e5"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".38" y2="1">
+      <stop stop-color="#ffffff"/><stop offset=".52" stop-color="#e3f6ff"/><stop offset="1" stop-color="#72baff"/>
+    </linearGradient>
+    <linearGradient id="left" x1=".32" y1="0" x2=".74" y2="1">
+      <stop stop-color="#61f8ff"/><stop offset=".38" stop-color="#15c2ff"/><stop offset="1" stop-color="#1262f5"/>
+    </linearGradient>
+    <linearGradient id="right" x1=".26" y1="0" x2=".7" y2="1">
+      <stop stop-color="#44aaff"/><stop offset=".4" stop-color="#3171ff"/><stop offset="1" stop-color="#332cc8"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#d8ffff"/><stop offset=".4" stop-color="#8eefff"/><stop offset=".53" stop-color="white"/><stop offset="1" stop-color="#9dd4ff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#inside)" d="M12 91Q12 80 25 74L115 34Q128 28 141 34L231 74Q244 80 244 91V168Q244 185 228 192L140 233Q128 239 116 233L28 192Q12 185 12 168Z"/>
+  <path fill="url(#tab)" stroke="#12bbde" stroke-width="2" d="M34 118V36Q34 19 52 19H101Q109 19 114 25L127 38H190Q205 38 205 53V133L119 168Z"/>
+  <path fill="none" stroke="white" stroke-opacity=".7" stroke-width="2" d="M36 62V37Q36 21 52 21H101Q108 21 113 27L126 40H190Q203 40 203 54"/>
+  <path fill="#0055a8" opacity=".28" d="M52 119V72Q52 56 70 56H205V119L135 161Z"/>
+  <rect x="58" y="51" width="160" height="114" rx="14" fill="url(#paper)" stroke="#7bcfff" stroke-width="2"/>
+  <path fill="none" stroke="#fff" stroke-width="2.6" d="M60 91V66Q60 53 72 53H203Q216 53 216 66V91"/>
+  <path fill="none" stroke="#71c4fa" stroke-width="9" stroke-linecap="round" d="M84 78H167M84 99H135"/>
+  <path fill="url(#left)" d="M12 87L116 133Q128 138 128 150V240Q121 240 113 236L27 196Q12 189 12 172Z"/>
+  <path fill="url(#right)" d="M244 87L140 133Q128 138 128 150V240Q135 240 143 236L229 196Q244 189 244 172Z"/>
+  <path fill="#efffff" opacity=".13" d="M13 89L112 133Q62 135 13 176Z"/>
+  <path fill="#d8eaff" opacity=".1" d="M243 101Q225 180 131 231V148Q131 139 143 134L243 89Z"/>
+  <path fill="none" stroke="url(#rim)" stroke-width="4" stroke-linecap="round" d="M14 87L116 132Q128 137 140 132L242 87"/>
+  <path stroke="#bceaff" stroke-width="2" opacity=".56" d="M128 136V234"/>
+</svg>

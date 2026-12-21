@@ -43,6 +43,7 @@ static class Program {
  static Settings config=new();
  static List<Fence> windows=[];
  static NotifyIcon tray=new();
+ public static Icon AppIcon {get;}=Icon.ExtractIcon(Application.ExecutablePath,0,SystemInformation.SmallIconSize.Width)??SystemIcons.Application;
  static string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
  static Rectangle area=>Screen.PrimaryScreen!.WorkingArea;
  [STAThread] static void Main(){
@@ -57,7 +58,7 @@ static class Program {
  foreach(var n in new[]{"文件夹","应用与快捷方式","桌面文件"})config.Boxes.Add(new(){Name=n,X=area.Right-496,Y=area.Top+16+config.Boxes.Count*(h+12),H=h});
  }
  AssignCategories();
- tray.Icon=SystemIcons.Application;tray.Text="WinBox 桌面分区";tray.ContextMenuStrip=Menu();tray.Visible=true;
+ tray.Icon=AppIcon;tray.Text="WinBox 桌面分区";tray.ContextMenuStrip=Menu();tray.Visible=true;
  try{
  Glass.Refresh();
  foreach(var b in config.Boxes)ShowBox(b);

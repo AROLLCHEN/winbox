@@ -56,7 +56,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   return i<paths.Count&&Rectangle.Inflate(Tile(i),-5,b.Details?-1:-5).Contains(p)?i:-1;
  }
  public Fence(Layout model){
-  b=model;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
+  b=model;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;Icon=Program.AppIcon;
   StartPosition=FormStartPosition.Manual;Bounds=new(b.X,b.Y,b.W,b.H);
   Font=new Font("Microsoft YaHei UI",9);DoubleBuffered=true;ResizeRedraw=true;
   menu=Program.Menu(b);AllowDrop=true;
