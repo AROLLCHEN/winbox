@@ -38,9 +38,11 @@ partial class Fence {
   int first=scroll*Columns,count=b.Closed?0:Math.Clamp(paths.Count-first,0,Page*Columns);
   if(slots.Length!=count){slots=new Slot[count];full=true;}
   var dirty=full?ClientRectangle:Rectangle.Empty;
+  // Match OnMouseMove's invalidation at the gaps between rows and icons.
+  int hovered=Hit(mouse);
   for(int j=0;j<count;j++){
    string path=paths[first+j];var tile=Tile(first+j);
-   var slot=new Slot(path,metadata.GetValueOrDefault(path),selected.Contains(path),tile.Contains(mouse));
+   var slot=new Slot(path,metadata.GetValueOrDefault(path),selected.Contains(path),first+j==hovered);
    if(slots[j]==slot)continue;
    slots[j]=slot;
    if(!full)dirty=dirty.IsEmpty?tile:Rectangle.Union(dirty,tile);

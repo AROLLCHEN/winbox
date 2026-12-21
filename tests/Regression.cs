@@ -12,17 +12,18 @@ static class Regression {
    Set("file",Path.Combine(root,"test.json"));Set("desktop",root);
    var sample=Directory.CreateDirectory(Path.Combine(root,"sample")).FullName;
    var layout=new Layout{Folder=sample,W=650,H=350,Name="视图测试"};
-   Set("config",new Settings{Boxes=[layout],Transparency=32,Blur=0,Liquid=true});
+   var settings=new Settings{Boxes=[layout],Transparency=32,Blur=0,Liquid=true};
+   Set("config",settings);
    using var w=new Fence(layout);
    Set("windows",new List<Fence>{w});_=w.Handle;
    using var watcher=new DirectoryMonitor(Program.Scan);Set("monitor",watcher);
-   w.Verify(sample,args.FirstOrDefault());
+   w.Verify(sample,args.FirstOrDefault(),settings);
    w.Close();
   }finally{Directory.Delete(root,true);}
  }
 }
 partial class Fence {
- public void Verify(string root,string? output){
+ public void Verify(string root,string? output,Settings settings){
   void Assert(bool ok,string label){
    if(!ok)throw new Exception(label);
    Console.WriteLine("PASS "+label);
@@ -135,6 +136,7 @@ partial class Fence {
   Assert(CompactMenu.Fit(new(4440,-500),new(290,320),new(1920,-520,2560,1552))==new Point(4150,-500),"secondary screen");
   Assert(CompactMenu.Fit(new(1880,1000),new(232,280),new(0,0,1920,1032))==new Point(1648,720),"bottom right");
   VerifyDpi(Assert,output);
+  VerifyHover(settings,Assert);
   var walls=(Dictionary<Rectangle,(string,Bitmap)>)typeof(Glass).GetField("walls",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;
   foreach(var wall in walls.Values)wall.Item2.Dispose();
   walls.Clear();

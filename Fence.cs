@@ -255,12 +255,13 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    Glass.Text(g,"\uE8B7",symbol,new(0,y-Px(32),Width,Px(26)),ink);
    Glass.Text(g,current==null?"拖入文件、文件夹或快捷方式":unavailable?"无法访问映射目录":"文件夹为空",body,new(0,y-Px(3),Width,Px(24)),ink);
   }
-  for(int i=scroll*Columns;i<Math.Min(paths.Count,(scroll+Page)*Columns);i++){
-   var r=Tile(i);
+  for(int j=0;j<slots.Length;j++){
+   var r=Tile(scroll*Columns+j);
    if(!clip.IntersectsWith(r))continue;
-   if(selected.Contains(paths[i]))PaintSelection(g,r,bright);
-   else if(r.Contains(mouse))Glass.Pill(g,Rectangle.Inflate(r,-Px(2),-Px(2)),Px(12),wash);
-   DrawFile(g,paths[i],r,ink);
+   var slot=slots[j];
+   if(slot.Selected)PaintSelection(g,r,bright);
+   else if(slot.Hover)Glass.Pill(g,Rectangle.Inflate(r,-Px(2),-Px(2)),Px(12),wash);
+   DrawFile(g,slot.Path,r,ink);
   }
   if(mode==4&&!marquee.IsEmpty){
    using var fill=new SolidBrush(Color.FromArgb(42,116,124,131));
