@@ -21,7 +21,9 @@ record Palette(string Name,bool Dark,int Top,int Bottom){
 class PercentSlider:Control {
  readonly Func<int> read;
  readonly Action<int> write;
- public PercentSlider(string label,Func<int> read,Action<int> write){
+ readonly int max;
+ public PercentSlider(string label,Func<int> read,Action<int> write,int max){
+  this.max=max;
   this.read=read;this.write=write;
   DoubleBuffered=true;TabStop=true;Cursor=Cursors.Hand;
   Font=new Font("Microsoft YaHei UI",10);
@@ -34,15 +36,15 @@ class PercentSlider:Control {
   var ink=Flyout.Ink;
   int t=read();
   Glass.Text(g,AccessibleName!,Font,new(Pad,1,120,28),ink,true);
-  Glass.Text(g,t+"%",Font,new(Width-60,1,52,28),ink);
-  int x=Pad+(Width-2*Pad)*t/100;
+  Glass.Text(g,t+(max==100?"%":" px"),Font,new(Width-60,1,52,28),ink);
+  int x=Pad+(Width-2*Pad)*t/max;
   Glass.Pill(g,new(Pad,37,Width-Pad*2,4),2,Color.FromArgb(48,ink));
   if(x-Pad>=4)Glass.Pill(g,new(Pad,37,x-Pad,4),2,ink);
   using var brush=new SolidBrush(ink);
   g.FillEllipse(brush,x-7,32,14,14);
  }
- void Change(int value){write(Math.Clamp(value,0,100));Invalidate();}
- void Slide(int x)=>Change((int)Math.Round((x-Pad)*100d/(Width-2*Pad)));
+ void Change(int value){write(Math.Clamp(value,0,max));Invalidate();}
+ void Slide(int x)=>Change((int)Math.Round((x-Pad)*(double)max/(Width-2*Pad)));
  protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Left){Capture=true;Slide(e.X);}}
  protected override void OnMouseMove(MouseEventArgs e){if(Capture&&e.Button==MouseButtons.Left)Slide(e.X);}
  protected override void OnMouseUp(MouseEventArgs e){Capture=false;Program.Save();}

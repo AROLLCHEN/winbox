@@ -3,6 +3,8 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 namespace WinBox;
 class Layout {
+ public int Radius{get;set;}=18;
+ public string? Folder{get;set;}
  public string Name {get;set;}="";
  public int X{get;set;} public int Y{get;set;} public int W{get;set;}=470; public int H{get;set;}=256;
  public bool Closed{get;set;}
@@ -35,6 +37,7 @@ static class Program {
  [STAThread] static void Main(){
  using var mutex=new Mutex(true,@"Local\WinBoxDesktop",out bool first);
  if(!first)return;
+ Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
  ApplicationConfiguration.Initialize();
  if(File.Exists(file))try{config=JsonSerializer.Deserialize<Settings>(File.ReadAllText(file))??new();}catch{MessageBox.Show("无法读取桌面布局，请检查 "+file);return;}
  if(config.Boxes.Count==0){
@@ -47,6 +50,8 @@ static class Program {
  foreach(var b in config.Boxes)ShowBox(b);
  Scan();
  if(config.HideIcons&&!DesktopIcons.Set(true))tray.ShowBalloonTip(3000,"WinBox","无法隐藏系统桌面图标",ToolTipIcon.Warning);
+ using var watch=new System.Windows.Forms.Timer{Interval=180};
+ watch.Tick+=(_,_)=>Fence.CheckDesktop(windows);watch.Start();
  using var timer=new System.Windows.Forms.Timer{Interval=2000};
  timer.Tick+=(_,_)=>{Glass.Refresh();Scan();};timer.Start();Application.Run();
  }finally{DesktopIcons.Restore();tray.Dispose();}
@@ -56,7 +61,8 @@ static class Program {
  }
  public static Rectangle Align(Fence current,Rectangle bounds,bool resize){
   if(!config.SnapEnabled||Control.ModifierKeys.HasFlag(Keys.Alt))return bounds;
-  return Snap.Align(bounds,area,windows.Where(w=>w!=current&&w.Visible).Select(w=>w.Bounds),resize);
+  var screen=Screen.FromRectangle(bounds);
+  return Snap.Align(bounds,screen.WorkingArea,windows.Where(w=>w!=current&&w.Visible&&Screen.FromRectangle(w.Bounds).DeviceName==screen.DeviceName).Select(w=>w.Bounds),resize);
  }
  public static void Save(){
  try{Directory.CreateDirectory(Path.GetDirectoryName(file)!);File.WriteAllText(file+".tmp",JsonSerializer.Serialize(config));File.Move(file+".tmp",file,true);}
@@ -74,8 +80,8 @@ static class Program {
   option.Tag=palette;
  }
  m.Items.Add(colors);
- void AddSlider(string label,Func<int> read,Action<int> write){
-  var slider=new PercentSlider(label,read,write);
+ void AddSlider(string label,Func<int> read,Action<int> write,int max=100){
+  var slider=new PercentSlider(label,read,write,max);
   m.Items.Add(new ToolStripControlHost(slider){AutoSize=false,Margin=Padding.Empty,Padding=Padding.Empty});
   m.Opening+=(_,_)=>slider.Invalidate();
  }
@@ -84,6 +90,23 @@ static class Program {
   config.Blur=value;
   Glass.ScheduleRefresh();
  });
+ if(box!=null){
+  AddSlider("盒子圆角",()=>box.Radius,v=>{
+   box.Radius=v;windows[config.Boxes.IndexOf(box)].Shape();
+  },40);
+  var mapping=new ToolStripMenuItem("映射文件夹");
+  mapping.DropDownItems.Add("选择文件夹",null,(_,_)=>{
+   using var picker=new FolderBrowserDialog{Description="选择要在此盒子显示的文件夹",UseDescriptionForTitle=true,SelectedPath=box.Folder??desktop};
+   if(picker.ShowDialog()==DialogResult.OK)Map(box,picker.SelectedPath);
+  });
+  var open=mapping.DropDownItems.Add("打开映射目录",null,(_,_)=>{if(box.Folder!=null)Open(box.Folder);});
+  var clear=mapping.DropDownItems.Add("解除映射",null,(_,_)=>Map(box,null));
+  mapping.DropDownOpening+=(_,_)=>{
+   open.Enabled=clear.Enabled=box.Folder!=null;
+   open.ToolTipText=box.Folder??"";
+  };
+  m.Items.Add(mapping);
+ }
  var toggle=new ToolStripMenuItem("隐藏桌面图标");
  m.Items.Add(toggle);
  var align=new ToolStripMenuItem("动态对齐"){ToolTipText="按住 Alt 临时取消吸附"};
@@ -108,6 +131,10 @@ static class Program {
  if(n.Length==0)return;
  var b=new Layout{Name=n,X=area.Right-990,Y=area.Top+30+config.Boxes.Count*20};
  config.Boxes.Add(b);ShowBox(b);Save();});
+ if(box!=null&&config.Boxes.IndexOf(box)>=3)m.Items.Add("删除盒子",null,(_,_)=>{
+  if(MessageBox.Show($"删除「{box.Name}」？桌面项目将恢复自动分类，磁盘上的文件和文件夹会保留。","删除盒子",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK)
+   RemoveBox(box);
+ });
  m.Items.Add("打开桌面文件夹",null,(_,_)=>Open(desktop));
  m.Items.Add("退出 WinBox",null,(_,_)=>Application.Exit());
  Flyout.Style(m);return m;
@@ -118,6 +145,22 @@ static class Program {
  public static void Pin(string[] paths,Layout b){
  foreach(var p in paths)if(Path.GetDirectoryName(p)?.Equals(desktop,StringComparison.OrdinalIgnoreCase)==true)config.Pins[p]=config.Boxes.IndexOf(b);
  Save();Scan();}
+ static void RemoveBox(Layout box){
+  int index=config.Boxes.IndexOf(box);
+  if(index<3)return;
+  foreach(var pair in config.Pins.ToArray()){
+   if(pair.Value==index)config.Pins.Remove(pair.Key);
+   else if(pair.Value>index)config.Pins[pair.Key]--;
+  }
+  var window=windows[index];
+  windows.RemoveAt(index);config.Boxes.RemoveAt(index);
+  Save();Scan();window.BeginInvoke(window.Close);
+ }
+ static void Map(Layout box,string? path){
+  box.Folder=path;
+  windows[config.Boxes.IndexOf(box)].ResetView();
+  Save();Scan();
+ }
  public static void Scan(){
  try{
  var groups=new List<string>[windows.Count];for(int i=0;i<groups.Length;i++)groups[i]=[];
@@ -125,7 +168,10 @@ static class Program {
  if((f.Attributes&(FileAttributes.Hidden|FileAttributes.System))!=0||f.Name.StartsWith("~$"))continue;
  int k=config.Pins.TryGetValue(f.FullName,out var pin)?pin:f is DirectoryInfo?0:f.Extension.ToLowerInvariant() is ".lnk" or ".url" or ".exe"?1:2;
  groups[k].Add(f.FullName);}
- for(int i=0;i<windows.Count;i++)windows[i].Fill(groups[i]);
+ for(int i=0;i<windows.Count;i++){
+  if(config.Boxes[i].Folder is string folder)windows[i].RefreshFolder(folder);
+  else windows[i].Fill(groups[i]);
+ }
  }catch(IOException){}catch(UnauthorizedAccessException){}
  }
 }

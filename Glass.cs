@@ -1,11 +1,12 @@
 using System.Drawing.Drawing2D;
-using Microsoft.Win32;
+
 namespace WinBox;
 
 static class Glass {
  public static GraphicsPath Round(Rectangle r,int radius){
-  int d=radius*2;
+  int d=Math.Min(radius*2,Math.Min(r.Width,r.Height));
   var p=new GraphicsPath();
+  if(d<=0){p.AddRectangle(r);return p;}
   p.AddArc(r.Left,r.Top,d,d,180,90);p.AddArc(r.Right-d,r.Top,d,d,270,90);
   p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.Left,r.Bottom-d,d,d,90,90);
   p.CloseFigure();return p;
@@ -16,35 +17,49 @@ static class Glass {
  public static void Text(Graphics g,string s,Font f,Rectangle r,Color c,bool left=false){
   TextRenderer.DrawText(g,s,f,r,c,TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|(left?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter));
  }
- static Bitmap? wall;
- static string stamp="";
+ static readonly Dictionary<Rectangle,(string Stamp,Bitmap Image)> walls=[];
  static readonly System.Windows.Forms.Timer pending=new(){Interval=55};
  static Glass(){pending.Tick+=(_,_)=>{pending.Stop();Refresh();};}
  public static void ScheduleRefresh()=>pending.Start();
  public static void Refresh(){
   try{
-   var path=Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop","WallPaper","") as string;
-   if(!File.Exists(path))return;
-   var bounds=Screen.PrimaryScreen!.Bounds;
-   string id=path+File.GetLastWriteTimeUtc(path).Ticks+bounds.Size+"-"+Program.Blur;
-   if(id==stamp)return;
-   using var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+   var monitors=Wallpaper.Read();
+   var active=new HashSet<Rectangle>();
+   foreach(var monitor in monitors){
+    var r=monitor.Bounds;
+    var bounds=Rectangle.FromLTRB(r.left,r.top,r.right,r.bottom);
+    if(bounds.Width<=0||bounds.Height<=0||!File.Exists(monitor.Path))continue;
+    active.Add(bounds);
+    Load(monitor.Path,bounds,monitor.Position);
+   }
+   foreach(var key in walls.Keys.Except(active).ToArray()){
+    walls[key].Image.Dispose();walls.Remove(key);
+   }
+  }catch(Exception e) when(e is IOException or ArgumentException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException){ }
+ }
+ static void Load(string path,Rectangle bounds,int position){
+   string id=path+File.GetLastWriteTimeUtc(path).Ticks+"-"+Program.Blur+"-"+position;
+   if(walls.TryGetValue(bounds,out var old)&&id==old.Stamp)return;   using var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
    using var src=Image.FromStream(stream);
    int divisor=Math.Clamp(Program.Blur/8,1,8);
    int w=bounds.Width/divisor,h=bounds.Height/divisor;
    using var small=new Bitmap(w,h);
    using(var g=Graphics.FromImage(small)){
-    float scale=Math.Max((float)w/src.Width,(float)h/src.Height);
+    float scale=position switch{
+     0=>1f/divisor,3=>Math.Min((float)w/src.Width,(float)h/src.Height),
+     _=>Math.Max((float)w/src.Width,(float)h/src.Height)};
+    g.Clear(Color.Black);
     float x=src.Width*scale,y=src.Height*scale;
     g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-    g.DrawImage(src,(w-x)/2,(h-y)/2,x,y);
+    if(position==2)g.DrawImage(src,0,0,w,h);
+    else g.DrawImage(src,(w-x)/2,(h-y)/2,x,y);
    }
    // Keep the original 24 px sigma at 50%. Zero bypasses downsampling and convolution.
    if(Program.Blur>0)Gaussian(small,Program.Blur*0.48/divisor);
    var result=divisor==1?(Bitmap)small.Clone():new Bitmap(small,bounds.Size);
-   wall?.Dispose();wall=result;stamp=id;
+   old.Image?.Dispose();walls[bounds]=(id,result);
    foreach(Form f in Application.OpenForms)f.Invalidate();
-  }catch(Exception e) when(e is IOException or ArgumentException or UnauthorizedAccessException){ }
+
  }
  static void Gaussian(Bitmap image,double sigma){
   int w=image.Width,h=image.Height,r=(int)Math.Ceiling(3*sigma);
@@ -73,9 +88,25 @@ static class Glass {
    System.Runtime.InteropServices.Marshal.Copy(pixels,0,data.Scan0,pixels.Length);
   }finally{image.UnlockBits(data);}
  }
+ public static bool? IsBright(Point p){
+  foreach(var (screen,entry) in walls){
+   if(!screen.Contains(p))continue;
+   var c=entry.Image.GetPixel(p.X-screen.X,p.Y-screen.Y);
+   var tint=Program.Current.Start;
+   double L(Color color)=>color.R*.213+color.G*.715+color.B*.072;
+   return L(c)*Program.Transparency+L(tint)*(100-Program.Transparency)>12500;
+  }
+  return null;
+ }
  public static void Paint(Graphics g,Rectangle bounds,bool dark){
   g.Clear(Color.SlateGray);
-  if(wall!=null)g.DrawImage(wall,new Rectangle(Point.Empty,bounds.Size),bounds,GraphicsUnit.Pixel);
+  foreach(var (screen,entry) in walls){
+   var part=Rectangle.Intersect(bounds,screen);
+   if(part.IsEmpty)continue;
+   var dest=part;dest.Offset(-bounds.X,-bounds.Y);
+   part.Offset(-screen.X,-screen.Y);
+   g.DrawImage(entry.Image,dest,part,GraphicsUnit.Pixel);
+  }
   int alpha=(int)Math.Round(255*(100-Program.Transparency)/100d);
   using var tint=new LinearGradientBrush(new Rectangle(Point.Empty,bounds.Size),
    Color.FromArgb(alpha,Program.Current.Start),
