@@ -119,6 +119,11 @@ partial class Fence {
    MaxLength=255,AccessibleName="重命名",ShortcutsEnabled=true};
   editor=edit;
   void Position(){
+   if(b.Details){
+    edit.TextAlign=HorizontalAlignment.Left;
+    edit.SetBounds(cell.Left+30,cell.Top+3,NameWidth-32,edit.Height);
+    return;
+   }
    int width=Math.Clamp(TextRenderer.MeasureText(edit.Text+"  ",Font).Width+14,Cell-6,Width-12);
    edit.Width=width;
    edit.Left=Math.Clamp(cell.Left+(cell.Width-width)/2,6,Width-width-6);
@@ -159,6 +164,7 @@ partial class Fence {
     }
    }
    editingPath=null;editor=null;
+   Program.Scan();
    Controls.Remove(edit);edit.Dispose();Invalidate();
   }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){
    MessageBox.Show(this,ex.Message,"无法重命名",MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -171,14 +177,22 @@ partial class Fence {
   Program.Renamed(path,target);Program.Scan();
  }
  static bool Valid(string name)=>!string.IsNullOrWhiteSpace(name)&&name.IndexOfAny(Path.GetInvalidFileNameChars())<0&&!name.EndsWith('.')&&!name.EndsWith(' ');
+ [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]
+ static extern bool CreateDirectoryW(string path,nint security);
  internal void CreateFolder(){
-  var name=Microsoft.VisualBasic.Interaction.InputBox("文件夹名称","新建文件夹","新建文件夹");
-  if(!Valid(name))return;
-  string target=Path.Combine(Destination,name);
-  if(Directory.Exists(target))throw new IOException("文件夹已存在");
-  Directory.CreateDirectory(target);
-  if(current==null)Program.Pin([target],b);
-  Program.Scan();
+  for(int i=1;;i++){
+   var name=i==1?"新建文件夹":$"新建文件夹 ({i})";
+   var target=Path.Combine(Destination,name);
+   if(!CreateDirectoryW(target,0)){
+    int error=Marshal.GetLastWin32Error();
+    if(error is 183 or 80)continue;
+    throw new System.ComponentModel.Win32Exception(error);
+   }
+   if(current==null)Program.Pin([target],b);
+   if(!paths.Contains(target))Fill([..paths,target]);
+   RenameItem(target);
+   return;
+  }
  }
  internal void Paste(){
   var data=Clipboard.GetDataObject();

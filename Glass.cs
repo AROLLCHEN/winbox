@@ -15,7 +15,12 @@ static class Glass {
   using var p=Round(r,radius);using var brush=new SolidBrush(c);g.FillPath(brush,p);
  }
  public static void Text(Graphics g,string s,Font f,Rectangle r,Color c,bool left=false){
-  TextRenderer.DrawText(g,s,f,r,c,TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|(left?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter));
+  using var brush=new SolidBrush(c);
+  using var format=new StringFormat(StringFormatFlags.NoWrap){
+   Alignment=left?StringAlignment.Near:StringAlignment.Center,
+   LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter
+  };
+  g.DrawString(s,f,brush,r,format);
  }
  public static int Version{get;private set;}
  static readonly Dictionary<Rectangle,(string Stamp,Bitmap Image)> walls=[];
@@ -106,9 +111,14 @@ static class Glass {
    if(part.IsEmpty)continue;
    var dest=part;dest.Offset(-bounds.X,-bounds.Y);
    part.Offset(-screen.X,-screen.Y);
+   var state=g.Save();
+   g.InterpolationMode=InterpolationMode.NearestNeighbor;
+   g.PixelOffsetMode=PixelOffsetMode.Half;
    g.DrawImage(entry.Image,dest,part,GraphicsUnit.Pixel);
+   g.Restore(state);
   }
   int alpha=(int)Math.Round(255*(100-Program.Transparency)/100d);
+  if(alpha==0)return;
   using var tint=new LinearGradientBrush(new Rectangle(Point.Empty,bounds.Size),
    Color.FromArgb(alpha,Program.Current.Start),
    Color.FromArgb(alpha,Program.Current.End),75f);

@@ -4,6 +4,9 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 namespace WinBox;
 class Layout {
+ public bool Details{get;set;}
+ public int SortColumn{get;set;}=-1;
+ public bool Descending{get;set;}
  public int Category{get;set;}=-1;
  public int Radius{get;set;}=18;
  public string? Folder{get;set;}
@@ -36,6 +39,7 @@ static class Program {
   config.Transparency=t;
   foreach(var w in windows)w.Invalidate();
  }
+ static DirectoryMonitor? monitor;
  static Settings config=new();
  static List<Fence> windows=[];
  static NotifyIcon tray=new();
@@ -57,12 +61,13 @@ static class Program {
  try{
  Glass.Refresh();
  foreach(var b in config.Boxes)ShowBox(b);
+ using var changes=new DirectoryMonitor(Scan);monitor=changes;
  Scan();
  if(config.HideIcons&&!DesktopIcons.Set(true))tray.ShowBalloonTip(3000,"WinBox","无法隐藏系统桌面图标",ToolTipIcon.Warning);
- using var watch=new System.Windows.Forms.Timer{Interval=180};
+ using var watch=new System.Windows.Forms.Timer{Interval=120};
  watch.Tick+=(_,_)=>Fence.CheckDesktop(windows);watch.Start();
- using var timer=new System.Windows.Forms.Timer{Interval=2000};
- timer.Tick+=(_,_)=>{Glass.Refresh();Scan();};timer.Start();Application.Run();
+ using var timer=new System.Windows.Forms.Timer{Interval=10000};
+ timer.Tick+=(_,_)=>Glass.Refresh();timer.Start();Application.Run();
  }finally{CompactMenu.Dismiss();DesktopIcons.Restore();tray.Dispose();}
  }
  static void AssignCategories(){
@@ -89,6 +94,16 @@ static class Program {
  }
  public static ContextMenuStrip Menu(Layout? box=null){
  var m=new ContextMenuStrip();
+ if(box!=null){
+  var view=new ToolStripMenuItem("查看");
+  foreach(bool details in new[]{false,true}){
+   var choice=new ToolStripMenuItem(details?"详细信息":"图标");
+   view.DropDownOpening+=(_,_)=>choice.Checked=box.Details==details;
+   choice.Click+=(_,_)=>windows[config.Boxes.IndexOf(box)].SetDetails(details);
+   view.DropDownItems.Add(choice);
+  }
+  m.Items.Add(view);
+ }
  var liquid=new ToolStripMenuItem("液态玻璃");
  liquid.Click+=(_,_)=>{config.Liquid=!config.Liquid;foreach(var w in windows)w.Invalidate();Save();};
  m.Opening+=(_,_)=>liquid.Checked=config.Liquid;m.Items.Add(liquid);
@@ -161,6 +176,10 @@ static class Program {
  });
  if(box==null)m.Items.Add("打开桌面文件夹",null,(_,_)=>Open(desktop));
  var settings=new ToolStripMenuItem("设置");
+ var login=new ToolStripMenuItem("开机启动");
+ settings.DropDownOpening+=(_,_)=>login.Checked=LoginStart.Enabled;
+ login.Click+=(_,_)=>LoginStart.Toggle();
+ settings.DropDownItems.Add(login);
  var iconMenu=new ToolStripMenuItem("图标右键菜单");
  foreach(bool modern in new[]{true,false}){
   var choice=new ToolStripMenuItem(modern?"Windows 11 风格":"系统原生菜单");
@@ -201,6 +220,7 @@ static class Program {
   Save();Scan();
  }
  public static void Scan(){
+ monitor?.Sync(windows.Select(w=>w.CurrentFolder??desktop).Append(desktop));
  try{
  var groups=new List<string>[windows.Count];for(int i=0;i<groups.Length;i++)groups[i]=[];
  foreach(var f in new DirectoryInfo(desktop).EnumerateFileSystemInfos().OrderBy(f=>f.Name)){

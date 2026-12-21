@@ -19,6 +19,11 @@ static class CompactMenu {
   }
  }
  static UI.ContextMenu? active;
+ public static void Raise(){
+  if(active is {IsOpen:true} menu&&W.PresentationSource.FromVisual(menu) is HwndSource source&&!source.IsDisposed)
+   SetWindowPos(source.Handle,-1,0,0,0,0,0x213);
+ }
+ public static bool Owns(nint handle)=>active!=null&&W.PresentationSource.FromVisual(active) is HwndSource source&&source.Handle==handle;
  public static bool IsActive=>active!=null;
  public static void Dismiss(){if(active!=null)active.IsOpen=false;}
  internal static Point Fit(Point point,Size size,Rectangle area){
@@ -31,7 +36,9 @@ static class CompactMenu {
  public static void Show(Fence owner,string[] items,Point point){
   var folder=owner.CurrentFolder??Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
   Dismiss();
+  var area=Screen.FromPoint(point).WorkingArea;
   var menu=new UI.ContextMenu{
+   MaxHeight=area.Height*96d/owner.DeviceDpi,
    Placement=PlacementMode.AbsolutePoint,MinWidth=232,
    HorizontalOffset=point.X*96d/owner.DeviceDpi,
    VerticalOffset=point.Y*96d/owner.DeviceDpi,
@@ -52,7 +59,10 @@ static class CompactMenu {
   border.SetValue(UI.Border.BorderThicknessProperty,new W.Thickness(1));
   border.SetValue(UI.Border.CornerRadiusProperty,new W.CornerRadius(10));
   border.SetValue(UI.Border.PaddingProperty,new W.Thickness(5));
-  border.AppendChild(new W.FrameworkElementFactory(typeof(UI.ItemsPresenter)));
+  var scroller=new W.FrameworkElementFactory(typeof(UI.ScrollViewer));
+  scroller.SetValue(UI.ScrollViewer.VerticalScrollBarVisibilityProperty,UI.ScrollBarVisibility.Auto);
+  scroller.AppendChild(new W.FrameworkElementFactory(typeof(UI.ItemsPresenter)));
+  border.AppendChild(scroller);
   menu.Template=new UI.ControlTemplate(typeof(UI.ContextMenu)){VisualTree=border};
   menu.Opened+=(_,_)=>{
    menu.UpdateLayout();
@@ -84,6 +94,7 @@ static class CompactMenu {
   }
   if(items.Length==0){
    Row("打开当前文件夹","\uE8B7",()=>Program.Open(folder));
+   Row(owner.Details?"切换为图标":"切换为详细信息","\uE8FD",()=>owner.SetDetails(!owner.Details));
    Row("刷新","\uE72C",Program.Scan);
    menu.Items.Add(new UI.Separator{Background=line,Height=1,Margin=new W.Thickness(6,4,6,4)});
    bool paste=false;
