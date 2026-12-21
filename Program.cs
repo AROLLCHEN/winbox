@@ -4,6 +4,8 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 namespace WinBox;
 class Layout {
+ public int Dpi{get;set;}
+ internal (int Width,int Height,int Dpi) ReferenceSize;
  public bool Details{get;set;}
  public int SortColumn{get;set;}=-1;
  public bool Descending{get;set;}
@@ -54,8 +56,9 @@ static class Program {
  ApplicationConfiguration.Initialize();
  if(File.Exists(file))try{config=JsonSerializer.Deserialize<Settings>(File.ReadAllText(file))??new();}catch{MessageBox.Show("无法读取桌面布局，请检查 "+file);return;}
  if(!File.Exists(file)){
- int h=Math.Min(300,(area.Height-64)/3);
- foreach(var n in new[]{"文件夹","应用与快捷方式","桌面文件"})config.Boxes.Add(new(){Name=n,X=area.Right-496,Y=area.Top+16+config.Boxes.Count*(h+12),H=h});
+ int dpi=Dpi.For(Screen.PrimaryScreen!);
+ int h=Math.Min(Dpi.Px(300,dpi),(area.Height-Dpi.Px(64,dpi))/3);
+ foreach(var n in new[]{"文件夹","应用与快捷方式","桌面文件"})config.Boxes.Add(new(){Name=n,X=area.Right-Dpi.Px(496,dpi),Y=area.Top+Dpi.Px(16,dpi)+config.Boxes.Count*(h+Dpi.Px(12,dpi)),W=Dpi.Px(470,dpi),H=h,Dpi=dpi});
  }
  AssignCategories();
  tray.Icon=AppIcon;tray.Text="WinBox 桌面分区";tray.ContextMenuStrip=Menu();tray.Visible=true;
@@ -82,12 +85,12 @@ static class Program {
  public static Rectangle Resize(Fence current,Rectangle initial,Edge edge,int dx,int dy){
   var screen=Screen.FromRectangle(initial);
   var neighbors=windows.Where(w=>w!=current&&w.Visible&&screen.Bounds.IntersectsWith(w.Bounds)).Select(w=>w.Bounds).ToArray();
-  return Snap.Resize(initial,edge,dx,dy,screen.WorkingArea,neighbors,config.SnapEnabled&&!Control.ModifierKeys.HasFlag(Keys.Alt));
+  return Snap.Resize(initial,edge,dx,dy,screen.WorkingArea,neighbors,config.SnapEnabled&&!Control.ModifierKeys.HasFlag(Keys.Alt),current.DeviceDpi);
  }
  public static Rectangle Align(Fence current,Rectangle bounds,bool resize){
   if(!config.SnapEnabled||Control.ModifierKeys.HasFlag(Keys.Alt))return bounds;
   var screen=Screen.FromRectangle(bounds);
-  return Snap.Align(bounds,screen.WorkingArea,windows.Where(w=>w!=current&&w.Visible&&Screen.FromRectangle(w.Bounds).DeviceName==screen.DeviceName).Select(w=>w.Bounds),resize);
+  return Snap.Align(bounds,screen.WorkingArea,windows.Where(w=>w!=current&&w.Visible&&Screen.FromRectangle(w.Bounds).DeviceName==screen.DeviceName).Select(w=>w.Bounds),resize,current.DeviceDpi);
  }
  public static void Save(){
  try{Directory.CreateDirectory(Path.GetDirectoryName(file)!);File.WriteAllText(file+".tmp",JsonSerializer.Serialize(config));File.Move(file+".tmp",file,true);}
@@ -168,8 +171,8 @@ static class Program {
  var anchor=Cursor.Position;
  var n=Microsoft.VisualBasic.Interaction.InputBox("将文件、文件夹或快捷方式拖入新分区即可分组","WinBox","常用").Trim();
  if(n.Length==0)return;
- var rect=Placement.Find(Screen.FromPoint(anchor).WorkingArea,windows.Select(w=>w.Bounds),anchor);
- var b=new Layout{Name=n,X=rect.X,Y=rect.Y,W=rect.Width,H=rect.Height};
+ var rect=Placement.Find(Screen.FromPoint(anchor).WorkingArea,windows.Select(w=>w.Bounds),anchor,Dpi.At(anchor));
+ var b=new Layout{Name=n,Dpi=Dpi.At(anchor),X=rect.X,Y=rect.Y,W=rect.Width,H=rect.Height};
  config.Boxes.Add(b);ShowBox(b);windows[^1].Present();Save();});
  if(box!=null)m.Items.Add("删除盒子",null,(_,_)=>{
   if(MessageBox.Show($"删除「{box.Name}」？桌面项目将恢复自动分类，磁盘上的文件和文件夹会保留。","删除盒子",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK)

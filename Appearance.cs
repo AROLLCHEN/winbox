@@ -26,25 +26,30 @@ class PercentSlider:Control {
   this.max=max;
   this.read=read;this.write=write;
   DoubleBuffered=true;TabStop=true;Cursor=Cursors.Hand;
-  Font=new Font("Microsoft YaHei UI",10);
+
   AccessibleName=label;
  }
- const int Pad=16;
+ static readonly Font labelFont=Dpi.Font("Microsoft YaHei UI",10,96);
+ internal int MenuDpi=96;
+ int Pad=>Dpi.Px(16,MenuDpi);
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
   g.Clear(Flyout.Surface);
   var ink=Flyout.Ink;
   int t=read();
-  Glass.Text(g,AccessibleName!,Font,new(Pad,1,120,28),ink,true);
-  Glass.Text(g,t+(max==100?"%":" px"),Font,new(Width-60,1,52,28),ink);
-  int x=Pad+(Width-2*Pad)*t/max;
-  Glass.Pill(g,new(Pad,37,Width-Pad*2,4),2,Color.FromArgb(48,ink));
-  if(x-Pad>=4)Glass.Pill(g,new(Pad,37,x-Pad,4),2,ink);
+  float scale=MenuDpi/96f;
+  int width=(int)Math.Round(Width/scale);
+  g.ScaleTransform(scale,scale);
+  Glass.Text(g,AccessibleName!,labelFont,new(16,1,120,28),ink,true);
+  Glass.Text(g,t+(max==100?"%":" px"),labelFont,new(width-60,1,52,28),ink);
+  int x=16+(width-32)*t/max;
+  Glass.Pill(g,new(16,37,width-32,4),2,Color.FromArgb(48,ink));
+  if(x-16>=4)Glass.Pill(g,new(16,37,x-16,4),2,ink);
   using var brush=new SolidBrush(ink);
   g.FillEllipse(brush,x-7,32,14,14);
  }
  void Change(int value){write(Math.Clamp(value,0,max));Invalidate();}
- void Slide(int x)=>Change((int)Math.Round((x-Pad)*(double)max/(Width-2*Pad)));
+ void Slide(int x)=>Change((int)Math.Round((x-Pad)*(double)max/Math.Max(1,Width-2*Pad)));
  protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Left){Capture=true;Slide(e.X);}}
  protected override void OnMouseMove(MouseEventArgs e){if(Capture&&e.Button==MouseButtons.Left)Slide(e.X);}
  protected override void OnMouseUp(MouseEventArgs e){Capture=false;Program.Save();}

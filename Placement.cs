@@ -1,9 +1,9 @@
 namespace WinBox;
 static class Placement {
- public static Rectangle Find(Rectangle area,IEnumerable<Rectangle> boxes,Point anchor){
-  const int gap=12;
+ public static Rectangle Find(Rectangle area,IEnumerable<Rectangle> boxes,Point anchor,int dpi=96){
+  int gap=Dpi.Px(12,dpi);
   var taken=boxes.Where(area.IntersectsWith).ToArray();
-  int width=Math.Min(470,area.Width-2*gap),height=Math.Min(256,area.Height-2*gap);
+  int width=Math.Min(Dpi.Px(470,dpi),area.Width-2*gap),height=Math.Min(Dpi.Px(256,dpi),area.Height-2*gap);
   int left=area.Left+gap,top=area.Top+gap,right=area.Right-gap-width,bottom=area.Bottom-gap-height;
   var xs=new HashSet<int>{left,right,Math.Clamp(anchor.X-width/2,left,right)};
   var ys=new HashSet<int>{top,bottom,Math.Clamp(anchor.Y-height/2,top,bottom)};

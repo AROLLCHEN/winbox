@@ -134,6 +134,7 @@ partial class Fence {
   Assert(saved.Boxes[0].Details,"saved mode");
   Assert(CompactMenu.Fit(new(4440,-500),new(290,320),new(1920,-520,2560,1552))==new Point(4150,-500),"secondary screen");
   Assert(CompactMenu.Fit(new(1880,1000),new(232,280),new(0,0,1920,1032))==new Point(1648,720),"bottom right");
+  VerifyDpi(Assert,output);
   var walls=(Dictionary<Rectangle,(string,Bitmap)>)typeof(Glass).GetField("walls",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;
   foreach(var wall in walls.Values)wall.Item2.Dispose();
   walls.Clear();

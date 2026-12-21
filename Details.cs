@@ -36,33 +36,33 @@ partial class Fence {
   scroll=0;pressed=-1;focus=anchor=focused==null?-1:paths.IndexOf(focused);
   Program.Save();Invalidate();
  }
- int DateWidth=>Cell>=500?148:Cell>=370?100:0;
- int TypeWidth=>Cell>=470?96:0;
- int SizeWidth=>82;
+ int DateWidth=>Cell>=Px(500)?Px(148):Cell>=Px(370)?Px(100):0;
+ int TypeWidth=>Cell>=Px(470)?Px(96):0;
+ int SizeWidth=>Px(82);
  int NameWidth=>Cell-DateWidth-TypeWidth-SizeWidth;
  void DrawDetails(Graphics g,string? path,Rectangle r,Color ink){
   string name="名称",date="修改日期",type="类型",size="大小";
   if(path==null){
    string mark=b.Descending?"  ↓":"  ↑";
    switch(b.SortColumn){case 0:name+=mark;break;case 1:date+=mark;break;case 2:type+=mark;break;case 3:size+=mark;break;}
-   Glass.Pill(g,r,7,Color.FromArgb(17,ink));
+   Glass.Pill(g,r,Px(7),Color.FromArgb(17,ink));
   }
   else{
-   g.DrawImage(IconFor(path),r.X+6,r.Y+6,20,20);
+   g.DrawImage(IconFor(path),r.X+Px(6),r.Y+Px(6),Px(20),Px(20));
    name=Path.GetFileName(path);
    var data=ReadInfo(path);
    date=data.Modified==DateTime.MinValue?"":data.Modified.ToString("yyyy-MM-dd HH:mm");
    type=data.Kind;
    size=data.Bytes<0?"":Math.Ceiling(data.Bytes/1024d).ToString("N0")+" KB";
    if(type=="快捷方式")name=Path.GetFileNameWithoutExtension(name);
-   if(DateWidth==100&&date.Length>10)date=date[..10];
+   if(DateWidth==Px(100)&&date.Length>10)date=date[..10];
   }
   void TextAt(string text,int x,int width){
    if(width<=0||text.Length==0)return;
-   var cell=new Rectangle(r.Left+x,r.Top,width-6,r.Height);
-   Glass.Text(g,text,Font,cell,ink,true);
+   var cell=new Rectangle(r.Left+x,r.Top,width-Px(6),r.Height);
+   Glass.Text(g,text,body,cell,ink,true);
   }
-  if(path==null||path!=editingPath)TextAt(name,30,NameWidth-30);
+  if(path==null||path!=editingPath)TextAt(name,Px(30),NameWidth-Px(30));
   TextAt(date,NameWidth,DateWidth);
   TextAt(type,NameWidth+DateWidth,TypeWidth);
   TextAt(size,Cell-SizeWidth,SizeWidth);

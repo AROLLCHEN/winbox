@@ -29,9 +29,9 @@ partial class Fence {
    frame?.Dispose();frame=new Bitmap(Width,Height,PixelFormat.Format32bppPArgb);scene=null;
   }
   bool bright=Glass.IsBright(Bounds,!dark);
-  int button=new Rectangle(10,10,32,32).Contains(mouse)?1:new Rectangle(Width-82,10,32,32).Contains(mouse)?2:
-   new Rectangle(Width-45,10,32,32).Contains(mouse)?3:0;
-  var next=new Scene(Bounds,DeviceDpi,Glass.Version,Program.Current,Program.Transparency,Program.Liquid,
+  int button=ButtonRect(Px(10)).Contains(mouse)?1:ButtonRect(Width-Px(82)).Contains(mouse)?2:
+   ButtonRect(Width-Px(45)).Contains(mouse)?3:0;
+  var next=new Scene(Bounds,uiDpi,Glass.Version,Program.Current,Program.Transparency,Program.Liquid,
    b.Radius,bright,b.Name,current,history.Count>0,b.Closed,b.Details,b.SortColumn,b.Descending,scroll,
    paths.Count,button,over,unavailable,mode==4?marquee:Rectangle.Empty,editingPath);
   bool full=scene!=next;
@@ -57,7 +57,7 @@ partial class Fence {
   canvas.Restore(state);
  }
  void DrawFile(Graphics g,string path,Rectangle r,Color ink){
-  var style=(r.Size,DeviceDpi,b.Details,ink);
+  var style=(r.Size,uiDpi,b.Details,ink);
   if(labelStyle!=style){ClearLabels();labelStyle=style;}
   bool editing=editingPath==path;
   var info=metadata.GetValueOrDefault(path);
@@ -69,11 +69,11 @@ partial class Fence {
    canvas.SmoothingMode=SmoothingMode.AntiAlias;
    if(b.Details)DrawDetails(canvas,path,new(Point.Empty,r.Size),ink);
    else{
-    int y=(r.Height-58)/2;
-    canvas.DrawImageUnscaled(IconFor(path),(r.Width-32)/2,y);
+    int y=(r.Height-Px(58))/2;
+    canvas.DrawImage(IconFor(path),(r.Width-Px(32))/2,y,Px(32),Px(32));
     string name=Path.GetFileName(path);
     if(name.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".url",StringComparison.OrdinalIgnoreCase))name=Path.GetFileNameWithoutExtension(name);
-    if(!editing)Glass.Text(canvas,name,Font,new(4,y+37,r.Width-8,21),ink);
+    if(!editing)Glass.Text(canvas,name,body,new(Px(4),y+Px(37),r.Width-Px(8),Px(21)),ink);
    }
   }
   g.DrawImageUnscaled(image,r.Location);

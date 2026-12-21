@@ -37,11 +37,12 @@ static class CompactMenu {
   var folder=owner.CurrentFolder??Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
   Dismiss();
   var area=Screen.FromPoint(point).WorkingArea;
+  int targetDpi=Dpi.At(point);
   var menu=new UI.ContextMenu{
-   MaxHeight=area.Height*96d/owner.DeviceDpi,
+   MaxHeight=area.Height*96d/targetDpi,
    Placement=PlacementMode.AbsolutePoint,MinWidth=232,
-   HorizontalOffset=point.X*96d/owner.DeviceDpi,
-   VerticalOffset=point.Y*96d/owner.DeviceDpi,
+   HorizontalOffset=point.X*96d/targetDpi,
+   VerticalOffset=point.Y*96d/targetDpi,
    StaysOpen=false,FontSize=14
   };
   active=menu;
@@ -67,12 +68,21 @@ static class CompactMenu {
   menu.Opened+=(_,_)=>{
    menu.UpdateLayout();
    if(W.PresentationSource.FromVisual(menu) is HwndSource source){
-    var dpi=Media.VisualTreeHelper.GetDpi(menu);
-    var size=new Size((int)Math.Ceiling(menu.ActualWidth*dpi.DpiScaleX),(int)Math.Ceiling(menu.ActualHeight*dpi.DpiScaleY));
-    var pos=Fit(point,size,Screen.FromPoint(point).WorkingArea);
     SetOwner(source.Handle,-8,owner.Handle);
     void Position(){
-     if(menu.IsOpen&&!source.IsDisposed)SetWindowPos(source.Handle,-1,pos.X,pos.Y,0,0,0x211);
+     if(!menu.IsOpen||source.IsDisposed)return;
+     // An unparented WPF popup can inherit the primary display DPI in a WinForms host.
+     // Compensate only for the difference from the actual WPF pixel density.
+     var native=Media.VisualTreeHelper.GetDpi(menu);
+     double scale=targetDpi/96d;
+     double zoom=scale/native.DpiScaleX;
+     if(Math.Abs(menu.LayoutTransform.Value.M11-zoom)>.001){
+      menu.LayoutTransform=new Media.ScaleTransform(zoom,zoom);
+      menu.UpdateLayout();
+     }
+     var size=new Size((int)Math.Ceiling(menu.ActualWidth*scale),(int)Math.Ceiling(menu.ActualHeight*scale));
+     var pos=Fit(point,size,area);
+     SetWindowPos(source.Handle,-1,pos.X,pos.Y,0,0,0x211);
     }
     Position();
     menu.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle,new Action(Position));

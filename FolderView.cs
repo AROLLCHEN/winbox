@@ -56,7 +56,7 @@ partial class Fence {
    Rectangle.FromLTRB(Math.Min(p.X,origin.X),Math.Min(p.Y,origin.Y),Math.Max(p.X,origin.X),Math.Max(p.Y,origin.Y)));
   selected.Clear();selected.UnionWith(baseline);
   for(int i=scroll*Columns;i<Math.Min(paths.Count,(scroll+Page)*Columns);i++)
-   if(Rectangle.Inflate(Tile(i),-9,-6).IntersectsWith(marquee))selected.Add(paths[i]);
+   if(Rectangle.Inflate(Tile(i),-Px(9),-Px(6)).IntersectsWith(marquee))selected.Add(paths[i]);
   Invalidate();
  }
  void ContextFor(int i,Point pos){
@@ -107,7 +107,6 @@ partial class Fence {
   int i=paths.IndexOf(path);
   if(i<0||editor!=null||b.Closed)return;
   SelectItem(i,Keys.None);
-  var cell=Tile(i);
   string filename=Path.GetFileName(path);
   bool folder=Directory.Exists(path);
   string ext=folder?"":Path.GetExtension(filename);
@@ -115,30 +114,35 @@ partial class Fence {
   string text=shortcut?Path.GetFileNameWithoutExtension(filename):filename;
   int length=folder||shortcut?text.Length:text.Length-ext.Length;
   editingPath=path;
-  var edit=new TextBox{Text=text,Font=Font,BorderStyle=BorderStyle.FixedSingle,TextAlign=HorizontalAlignment.Center,
+  var edit=new TextBox{Text=text,Font=body,BorderStyle=BorderStyle.FixedSingle,TextAlign=HorizontalAlignment.Center,
    MaxLength=255,AccessibleName="重命名",ShortcutsEnabled=true};
   editor=edit;
-  void Position(){
-   if(b.Details){
-    edit.TextAlign=HorizontalAlignment.Left;
-    edit.SetBounds(cell.Left+30,cell.Top+3,NameWidth-32,edit.Height);
-    return;
-   }
-   int width=Math.Clamp(TextRenderer.MeasureText(edit.Text+"  ",Font).Width+14,Cell-6,Width-12);
-   edit.Width=width;
-   edit.Left=Math.Clamp(cell.Left+(cell.Width-width)/2,6,Width-width-6);
-   edit.Top=Math.Min(Height-edit.Height-4,cell.Top+(Step-58)/2+36);
-  }
   edit.KeyDown+=(_,e)=>{
    if(e.KeyCode is Keys.Enter or Keys.Escape){
     e.SuppressKeyPress=true;FinishRename(e.KeyCode==Keys.Enter);
    }
   };
-  edit.TextChanged+=(_,_)=>Position();
+  edit.TextChanged+=(_,_)=>PositionEditor();
   edit.LostFocus+=(_,_)=>{if(editor==edit&&!finishing&&!Disposing)FinishRename(true);};
-  Controls.Add(edit);Position();edit.BringToFront();
+  Controls.Add(edit);PositionEditor();edit.BringToFront();
   Activate();edit.Focus();edit.Select(0,length>0?length:text.Length);
   Invalidate();
+ }
+ void PositionEditor(){
+  if(editor is not TextBox edit||editingPath==null)return;
+  int i=paths.IndexOf(editingPath);
+  if(i<0)return;
+  scroll=Math.Clamp(scroll,Math.Max(0,i/Columns-Page+1),Math.Min(Max,i/Columns));
+  var cell=Tile(i);
+  if(b.Details){
+   edit.TextAlign=HorizontalAlignment.Left;
+   edit.SetBounds(cell.Left+Px(30),cell.Top+(cell.Height-edit.Height)/2,NameWidth-Px(32),edit.Height);
+  }else{
+   int width=Math.Clamp(TextRenderer.MeasureText(edit.Text+"  ",body).Width+Px(14),Cell-Px(6),Width-Px(12));
+   edit.Width=width;
+   edit.Left=Math.Clamp(cell.Left+(cell.Width-width)/2,Px(6),Width-width-Px(6));
+   edit.Top=Math.Min(Height-edit.Height-Px(4),cell.Top+(Step-Px(58))/2+Px(36));
+  }
  }
  void FinishRename(bool save){
   if(finishing||editor==null||editingPath==null)return;
