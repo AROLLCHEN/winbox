@@ -1,3 +1,4 @@
+global using System.IO;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -16,6 +17,7 @@ class Settings {
  public string? Style {get;set;}
  public int Blur {get;set;}=50;
  public int? Transparency {get;set;}
+ public bool Liquid {get;set;}=true;
  public bool ModernMenu{get;set;}=true;
  public bool SnapEnabled {get;set;}=true;
  public bool HideIcons {get;set;}
@@ -25,6 +27,7 @@ class Settings {
 static class Program {
  static string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WinBox","boxes.json");
  public static Palette Current=>Palette.All.FirstOrDefault(p=>p.Name==config.Style)??Palette.All[config.Dark?1:0];
+ public static bool Liquid=>config.Liquid;
  public static bool ModernMenu=>config.ModernMenu;
  public static bool Dark=>Current.Dark;
  public static int Blur=>Math.Clamp(config.Blur,0,100);
@@ -41,6 +44,7 @@ static class Program {
  [STAThread] static void Main(){
  using var mutex=new Mutex(true,@"Local\WinBoxDesktop",out bool first);
  if(!first)return;
+ AppContext.SetSwitch("Switch.System.Windows.Input.Stylus.DisableStylusAndTouchSupport",true);
  Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
  ApplicationConfiguration.Initialize();
  if(File.Exists(file))try{config=JsonSerializer.Deserialize<Settings>(File.ReadAllText(file))??new();}catch{MessageBox.Show("无法读取桌面布局，请检查 "+file);return;}
@@ -59,7 +63,7 @@ static class Program {
  watch.Tick+=(_,_)=>Fence.CheckDesktop(windows);watch.Start();
  using var timer=new System.Windows.Forms.Timer{Interval=2000};
  timer.Tick+=(_,_)=>{Glass.Refresh();Scan();};timer.Start();Application.Run();
- }finally{DesktopIcons.Restore();tray.Dispose();}
+ }finally{CompactMenu.Dismiss();DesktopIcons.Restore();tray.Dispose();}
  }
  static void AssignCategories(){
   if(config.CategoriesAssigned)return;
@@ -80,6 +84,9 @@ static class Program {
  }
  public static ContextMenuStrip Menu(Layout? box=null){
  var m=new ContextMenuStrip();
+ var liquid=new ToolStripMenuItem("液态玻璃");
+ liquid.Click+=(_,_)=>{config.Liquid=!config.Liquid;foreach(var w in windows)w.Invalidate();Save();};
+ m.Opening+=(_,_)=>liquid.Checked=config.Liquid;m.Items.Add(liquid);
  var colors=new ToolStripMenuItem("分区配色");
  foreach(var palette in Palette.All){
   var option=colors.DropDownItems.Add(palette.Name,null,(_,_)=>{
@@ -137,19 +144,21 @@ static class Program {
  var n=Microsoft.VisualBasic.Interaction.InputBox("分区名称","WinBox",box.Name).Trim();
  if(n.Length>0){box.Name=n;Save();windows[config.Boxes.IndexOf(box)].UpdateTitle();}});
  m.Items.Add("新建分区",null,(_,_)=>{
+ var anchor=Cursor.Position;
  var n=Microsoft.VisualBasic.Interaction.InputBox("将图标拖入新分区即可分组","WinBox","常用").Trim();
  if(n.Length==0)return;
- var b=new Layout{Name=n,X=area.Right-990,Y=area.Top+30+config.Boxes.Count*20};
- config.Boxes.Add(b);ShowBox(b);Save();});
+ var rect=Placement.Find(Screen.FromPoint(anchor).WorkingArea,windows.Select(w=>w.Bounds),anchor);
+ var b=new Layout{Name=n,X=rect.X,Y=rect.Y,W=rect.Width,H=rect.Height};
+ config.Boxes.Add(b);ShowBox(b);windows[^1].Present();Save();});
  if(box!=null)m.Items.Add("删除盒子",null,(_,_)=>{
   if(MessageBox.Show($"删除「{box.Name}」？桌面项目将恢复自动分类，磁盘上的文件和文件夹会保留。","删除盒子",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK)
    RemoveBox(box);
  });
- m.Items.Add("打开桌面文件夹",null,(_,_)=>Open(desktop));
+ if(box==null)m.Items.Add("打开桌面文件夹",null,(_,_)=>Open(desktop));
  var settings=new ToolStripMenuItem("设置");
  var iconMenu=new ToolStripMenuItem("图标右键菜单");
  foreach(bool modern in new[]{true,false}){
-  var choice=new ToolStripMenuItem(modern?"Windows 11 风格":"系统经典菜单");
+  var choice=new ToolStripMenuItem(modern?"Windows 11 风格":"系统原生菜单");
   choice.Click+=(_,_)=>{config.ModernMenu=modern;Save();};
   iconMenu.DropDownOpening+=(_,_)=>choice.Checked=ModernMenu==modern;
   iconMenu.DropDownItems.Add(choice);
@@ -160,6 +169,9 @@ static class Program {
  }
  public static void Open(string path){
  try{Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}catch(Exception e){MessageBox.Show(e.Message);}
+ }
+ public static void Renamed(string old,string target){
+  if(config.Pins.Remove(old,out int index)){config.Pins[target]=index;Save();}
  }
  public static void Pin(string[] paths,Layout b){
  foreach(var p in paths)if(Path.GetDirectoryName(p)?.Equals(desktop,StringComparison.OrdinalIgnoreCase)==true)config.Pins[p]=config.Boxes.IndexOf(b);
@@ -193,7 +205,7 @@ static class Program {
  if(k<0||k>=groups.Length)k=config.Boxes.FindIndex(b=>b.Folder==null);
  if(k>=0)groups[k].Add(f.FullName);}
  for(int i=0;i<windows.Count;i++){
-  if(config.Boxes[i].Folder is string folder)windows[i].RefreshFolder(folder);
+  if(windows[i].CurrentFolder is string folder)windows[i].RefreshFolder(folder);
   else windows[i].Fill(groups[i]);
  }
  }catch(IOException){}catch(UnauthorizedAccessException){}

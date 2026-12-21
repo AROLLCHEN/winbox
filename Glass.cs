@@ -17,6 +17,7 @@ static class Glass {
  public static void Text(Graphics g,string s,Font f,Rectangle r,Color c,bool left=false){
   TextRenderer.DrawText(g,s,f,r,c,TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|(left?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter));
  }
+ public static int Version{get;private set;}
  static readonly Dictionary<Rectangle,(string Stamp,Bitmap Image)> walls=[];
  static readonly System.Windows.Forms.Timer pending=new(){Interval=55};
  static Glass(){pending.Tick+=(_,_)=>{pending.Stop();Refresh();};}
@@ -33,7 +34,7 @@ static class Glass {
     Load(monitor.Path,bounds,monitor.Position);
    }
    foreach(var key in walls.Keys.Except(active).ToArray()){
-    walls[key].Image.Dispose();walls.Remove(key);
+    walls[key].Image.Dispose();walls.Remove(key);Version++;
    }
   }catch(Exception e) when(e is IOException or ArgumentException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException){ }
  }
@@ -57,7 +58,7 @@ static class Glass {
    // Keep the original 24 px sigma at 50%. Zero bypasses downsampling and convolution.
    if(Program.Blur>0)Gaussian(small,Program.Blur*0.48/divisor);
    var result=divisor==1?(Bitmap)small.Clone():new Bitmap(small,bounds.Size);
-   old.Image?.Dispose();walls[bounds]=(id,result);
+   old.Image?.Dispose();walls[bounds]=(id,result);Version++;
    foreach(Form f in Application.OpenForms)f.Invalidate();
 
  }

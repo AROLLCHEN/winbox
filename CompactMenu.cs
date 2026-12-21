@@ -1,41 +1,129 @@
 using System.Diagnostics;
+
+using W=System.Windows;
+using UI=System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+
+using System.Runtime.InteropServices;
+using Media=System.Windows.Media;
 namespace WinBox;
 
 static class CompactMenu {
- public static void Show(Fence owner,string path,Point point){
-  var menu=new ContextMenuStrip();
-  var bar=new FlowLayoutPanel{BackColor=Flyout.Surface,WrapContents=false,Padding=new Padding(0,5,0,0)};
-  var glyph=new Font("Segoe Fluent Icons",12);
-  var tips=new ToolTip{InitialDelay=250};
+ [DllImport("user32")]static extern bool SetWindowPos(nint h,nint after,int x,int y,int w,int height,uint flags);
+ [DllImport("user32",EntryPoint="SetWindowLongPtrW")]static extern nint SetOwner(nint window,int index,nint owner);
+ sealed class EscapeFilter:IMessageFilter{
+  public bool PreFilterMessage(ref Message m){
+   if(m.Msg!=0x100||m.WParam!=(int)Keys.Escape||active==null)return false;
+   Dismiss();return true;
+  }
+ }
+ static UI.ContextMenu? active;
+ public static bool IsActive=>active!=null;
+ public static void Dismiss(){if(active!=null)active.IsOpen=false;}
+ internal static Point Fit(Point point,Size size,Rectangle area){
+  int Axis(int p,int length,int start,int end){
+   int high=Math.Max(start,end-length);
+   return Math.Clamp(p+length<=end?p:p-length,start,high);
+  }
+  return new(Axis(point.X,size.Width,area.Left,area.Right),Axis(point.Y,size.Height,area.Top,area.Bottom));
+ }
+ public static void Show(Fence owner,string[] items,Point point){
+  var folder=owner.CurrentFolder??Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+  Dismiss();
+  var menu=new UI.ContextMenu{
+   Placement=PlacementMode.AbsolutePoint,MinWidth=232,
+   HorizontalOffset=point.X*96d/owner.DeviceDpi,
+   VerticalOffset=point.Y*96d/owner.DeviceDpi,
+   StaysOpen=false,FontSize=14
+  };
+  active=menu;
+  menu.Resources.MergedDictionaries.Add(new W.ResourceDictionary{
+   Source=new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.xaml")
+  });
+  Media.Brush Brush(byte r,byte g,byte b)=>new Media.SolidColorBrush(Media.Color.FromRgb(r,g,b));
+  var bg=Program.Dark?Brush(36,38,42):Brush(250,250,251);
+  var ink=Program.Dark?Media.Brushes.WhiteSmoke:Brush(26,29,34);
+  var line=Program.Dark?Brush(73,76,82):Brush(213,216,222);
+  menu.Background=bg;menu.Foreground=ink;
+  var border=new W.FrameworkElementFactory(typeof(UI.Border));
+  border.SetValue(UI.Border.BackgroundProperty,bg);
+  border.SetValue(UI.Border.BorderBrushProperty,line);
+  border.SetValue(UI.Border.BorderThicknessProperty,new W.Thickness(1));
+  border.SetValue(UI.Border.CornerRadiusProperty,new W.CornerRadius(10));
+  border.SetValue(UI.Border.PaddingProperty,new W.Thickness(5));
+  border.AppendChild(new W.FrameworkElementFactory(typeof(UI.ItemsPresenter)));
+  menu.Template=new UI.ControlTemplate(typeof(UI.ContextMenu)){VisualTree=border};
+  menu.Opened+=(_,_)=>{
+   menu.UpdateLayout();
+   if(W.PresentationSource.FromVisual(menu) is HwndSource source){
+    var dpi=Media.VisualTreeHelper.GetDpi(menu);
+    var size=new Size((int)Math.Ceiling(menu.ActualWidth*dpi.DpiScaleX),(int)Math.Ceiling(menu.ActualHeight*dpi.DpiScaleY));
+    var pos=Fit(point,size,Screen.FromPoint(point).WorkingArea);
+    SetOwner(source.Handle,-8,owner.Handle);
+    void Position(){
+     if(menu.IsOpen&&!source.IsDisposed)SetWindowPos(source.Handle,-1,pos.X,pos.Y,0,0,0x211);
+    }
+    Position();
+    menu.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle,new Action(Position));
+   }
+  };
   void Run(Action action){
-   menu.Close();
+   menu.IsOpen=false;
    owner.BeginInvoke(()=>{
     try{action();}
     catch(Exception e){MessageBox.Show(e.Message,"WinBox");}
     Program.Scan();
    });
   }
-  void Shell(string? verb)=>new ShellMenu().Show(owner,path,point,verb);
-  void Button(string text,string icon,Action action){
-   var b=new Button{AccessibleName=text,Text=icon,Font=glyph,FlatStyle=FlatStyle.Flat,ForeColor=Flyout.Ink,
-    Size=new(44,40),Margin=new Padding(2,1,2,1),Cursor=Cursors.Hand};
-   b.FlatAppearance.BorderSize=0;
-   b.FlatAppearance.MouseOverBackColor=ControlPaint.Light(Flyout.Surface,.2f);
-   tips.SetToolTip(b,text);b.Click+=(_,_)=>Run(action);
-   bar.Controls.Add(b);
+  UI.TextBlock Icon(string code)=>new(){Text=code,Foreground=ink,FontFamily=new System.Windows.Media.FontFamily("Segoe Fluent Icons"),FontSize=16,VerticalAlignment=W.VerticalAlignment.Center};
+  void Row(string title,string code,Action action,bool enabled=true){
+   var row=new UI.MenuItem{Header=title,IsEnabled=enabled,Opacity=enabled?1:.5,Foreground=ink,Icon=Icon(code),MinHeight=36};
+   row.Click+=(_,_)=>Run(action);
+   menu.Items.Add(row);
   }
-  Button("剪切","\uE8C6",()=>Shell("cut"));
-  Button("复制","\uE8C8",()=>Shell("copy"));
-  Button("复制路径","\uE71B",()=>Clipboard.SetText(path));
-  Button("删除","\uE74D",()=>Shell("delete"));
-  menu.Items.Add(new ToolStripControlHost(bar){Margin=Padding.Empty,Padding=Padding.Empty});
-  void Row(string title,Action action)=>menu.Items.Add(title,null,(_,_)=>Run(action));
-  Row("打开",()=>Program.Open(path));
-  Row("打开所在位置",()=>Process.Start("explorer.exe","/select,\""+path+"\""));
-  Row("属性",()=>Shell("properties"));
-  Row("显示更多选项",()=>Shell(null));
-  menu.Closed+=(_,_)=>owner.BeginInvoke(()=>{menu.Dispose();tips.Dispose();glyph.Dispose();});
-  Flyout.Style(menu);
-  menu.Show(owner,owner.PointToClient(point));
+  if(items.Length==0){
+   Row("打开当前文件夹","\uE8B7",()=>Program.Open(folder));
+   Row("刷新","\uE72C",Program.Scan);
+   menu.Items.Add(new UI.Separator{Background=line,Height=1,Margin=new W.Thickness(6,4,6,4)});
+   bool paste=false;
+   try{paste=Clipboard.ContainsFileDropList();}catch(ExternalException){}
+   Row("粘贴","\uE77F",owner.Paste,paste);
+   Row("新建文件夹","\uE8F4",owner.CreateFolder);
+   Row("复制当前路径","\uE71B",()=>Clipboard.SetText(folder));
+  }else{
+  string path=items[0];
+  void Shell(string? verb)=>new ShellMenu().Show(owner,items,point,verb);
+
+  var bar=new UI.StackPanel{Orientation=UI.Orientation.Horizontal,HorizontalAlignment=W.HorizontalAlignment.Center,Margin=new W.Thickness(4,3,4,3)};
+  void Tool(string title,string code,Action action){
+   var button=new UI.Button{Content=Icon(code),ToolTip=title,Width=48,Height=36,
+    Background=System.Windows.Media.Brushes.Transparent,BorderThickness=new W.Thickness(0),Margin=new W.Thickness(2,0,2,0)};
+   System.Windows.Automation.AutomationProperties.SetName(button,title);
+   button.Click+=(_,e)=>{e.Handled=true;Run(action);};
+   bar.Children.Add(button);
+  }
+  Tool("剪切","\uE8C6",()=>Shell("cut"));
+  Tool("复制","\uE8C8",()=>Shell("copy"));
+  Tool("复制路径","\uE71B",()=>Clipboard.SetText(string.Join(Environment.NewLine,items)));
+  Tool("删除","\uE74D",()=>Shell("delete"));
+  var header=new UI.MenuItem{Header=bar,Focusable=false,StaysOpenOnClick=true};
+  var presenter=new W.FrameworkElementFactory(typeof(UI.ContentPresenter));
+  presenter.SetValue(UI.ContentPresenter.ContentSourceProperty,"Header");
+  header.Template=new UI.ControlTemplate(typeof(UI.MenuItem)){VisualTree=presenter};
+  menu.Items.Add(header);
+  menu.Items.Add(new UI.Separator{Background=line,Height=1,Margin=new W.Thickness(6,4,6,4)});
+  Row("打开","\uE8E5",()=>owner.OpenItems(items));
+  if(items.Length==1)Row("重命名","\uE8AC",()=>owner.RenameItem(path));
+  Row("打开当前文件夹","\uE8B7",()=>Program.Open(folder));
+  Row("打开所在位置","\uE8DA",()=>Process.Start("explorer.exe","/select,\""+path+"\""));
+  Row("属性","\uE946",()=>Shell("properties"));
+  menu.Items.Add(new UI.Separator{Background=line,Height=1,Margin=new W.Thickness(6,4,6,4)});
+  Row("显示更多选项","\uE712",()=>Shell(null));
+  }
+  var filter=new EscapeFilter();
+  Application.AddMessageFilter(filter);
+  menu.Closed+=(_,_)=>{Application.RemoveMessageFilter(filter);if(active==menu)active=null;};
+  menu.IsOpen=true;
  }
 }

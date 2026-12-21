@@ -46,9 +46,9 @@ class Flyout:ToolStripRenderer {
   var g=e.Graphics;var item=e.Item;g.SmoothingMode=SmoothingMode.AntiAlias;
   if(item.Selected||item.Pressed)Glass.Pill(g,new(0,1,item.Width,item.Height-2),8,Color.FromArgb(30,Ink));
   string icon=item.Text switch{
-   "设置"=>"\uE713","图标右键菜单"=>"\uE8FD","Windows 11 风格"=>"\uECA5","系统经典菜单"=>"\uE8BC",
+   "设置"=>"\uE713","图标右键菜单"=>"\uE8FD","Windows 11 风格"=>"\uECA5","系统原生菜单"=>"\uE8BC",
    "打开"=>"\uE8E5","打开所在位置"=>"\uE8DA","复制文件地址"=>"\uE71B","属性"=>"\uE946","显示更多选项"=>"\uE712",
-   "分区配色"=>"\uE790","新建分区"=>"\uE710","重命名分区"=>"\uE8AC","打开桌面文件夹"=>"\uE8B7","退出 WinBox"=>"\uE7E8",
+   "打开当前文件夹"=>"\uE8B7","液态玻璃"=>"\uE81E","分区配色"=>"\uE790","新建分区"=>"\uE710","重命名分区"=>"\uE8AC","打开桌面文件夹"=>"\uE8B7","退出 WinBox"=>"\uE7E8",
    "删除盒子"=>"\uE74D","映射文件夹"=>"\uE8B7","选择文件夹"=>"\uE8E5","打开映射目录"=>"\uE8DA","解除映射"=>"\uE71B",
    "动态对齐"=>"\uE809","隐藏桌面图标"=>"\uED1A","显示桌面图标"=>"\uE7B3",_=>""};
   if(item is ToolStripMenuItem {Checked:true})Glass.Text(g,"\uE73E",glyph,new(item.Width-32,0,28,item.Height),Ink);

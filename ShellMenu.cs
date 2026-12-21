@@ -24,19 +24,48 @@ sealed class ShellMenu:NativeWindow {
  [DllImport("user32")]static extern nint CreatePopupMenu();
  [DllImport("user32")]static extern bool DestroyMenu(nint menu);
  [DllImport("user32")]static extern int TrackPopupMenuEx(nint menu,uint flags,int x,int y,nint owner,nint options);
- [DllImport("user32")]static extern bool SetForegroundWindow(nint window);
+ [DllImport("user32")]internal static extern bool SetForegroundWindow(nint window);
+ [DllImport("user32")]static extern bool PostMessageW(nint window,uint message,nint wp,nint lp);
  Extended? extended;
  protected override void WndProc(ref Message m){
   if(extended!=null&&m.Msg is 0x117 or 0x120 or 0x2b or 0x2c &&
      extended.HandleMenuMsg2((uint)m.Msg,m.WParam,m.LParam,out var result)==0){m.Result=result;return;}
   base.WndProc(ref m);
  }
- public void Show(Form owner,string path,Point at,string? verb=null){
+ [DllImport("shell32",CharSet=CharSet.Unicode,PreserveSig=false)]
+ static extern void SHParseDisplayName(string path,nint bind,out nint pidl,uint flags,nint attrs);
+ [DllImport("shell32",PreserveSig=false)]
+ static extern void SHBindToParent(nint pidl,in Guid iid,[MarshalAs(UnmanagedType.Interface)]out Folder folder,out nint child);
+ [ComImport,Guid("000214E6-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface Folder{
+  void Parse();void Enum();void Bind();void Storage();void Compare();void View();void Attributes();
+  void GetUIObjectOf(nint owner,uint count,[MarshalAs(UnmanagedType.LPArray,SizeParamIndex=1)]nint[] children,in Guid iid,nint reserved,[MarshalAs(UnmanagedType.Interface)]out Context result);
+ }
+ static Context Multi(nint owner,string[] paths){
+  var ids=new nint[paths.Length];var children=new nint[paths.Length];
+  Folder? parent=null;
+  try{
+   for(int i=0;i<paths.Length;i++){
+    SHParseDisplayName(paths[i],0,out ids[i],0,0);
+    SHBindToParent(ids[i],typeof(Folder).GUID,out var folder,out children[i]);
+    if(i==0)parent=folder;else Marshal.ReleaseComObject(folder);
+   }
+   parent!.GetUIObjectOf(owner,(uint)paths.Length,children,typeof(Context).GUID,0,out var result);
+   return result;
+  }finally{
+   if(parent!=null)Marshal.ReleaseComObject(parent);
+   foreach(var id in ids)if(id!=0)Marshal.FreeCoTaskMem(id);
+  }
+ }
+ public void Show(Form owner,string[] paths,Point at,string? verb=null){
   Item? item=null;Context? context=null;
   nint menu=CreatePopupMenu();
   try{
-   SHCreateItemFromParsingName(path,0,typeof(Item).GUID,out item);
+   if(paths.Length>1)context=Multi(owner.Handle,paths);
+   else{
+   SHCreateItemFromParsingName(paths[0],0,typeof(Item).GUID,out item);
    item.BindToHandler(0,new Guid("3981E225-F559-11D3-8E3A-00C04F6837D5"),typeof(Context).GUID,out context);
+   }
    extended=context as Extended;
    AssignHandle(owner.Handle);
    uint flags=Control.ModifierKeys.HasFlag(Keys.Shift)?0x100u:0;
@@ -51,6 +80,7 @@ sealed class ShellMenu:NativeWindow {
     return;
    }
    int id=TrackPopupMenuEx(menu,0x102,at.X,at.Y,owner.Handle,0);
+   PostMessageW(owner.Handle,0,0,0);
    if(id>0){
     var cmd=new Command{size=Marshal.SizeOf<Command>(),owner=owner.Handle,verb=id-1,show=1};
     context.InvokeCommand(ref cmd);
