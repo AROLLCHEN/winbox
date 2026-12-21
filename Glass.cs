@@ -59,9 +59,11 @@ static class Glass {
  public static void Paint(Graphics g,Rectangle bounds,bool dark){
   g.Clear(Color.SlateGray);
   if(wall!=null)g.DrawImage(wall,new Rectangle(Point.Empty,bounds.Size),bounds,GraphicsUnit.Pixel);
+  int alpha=(int)Math.Round(255*(100-Program.Transparency)/100d);
   using var tint=new LinearGradientBrush(new Rectangle(Point.Empty,bounds.Size),
-   dark?Color.FromArgb(142,21,32,52):Color.FromArgb(185,255,255,255),
-   dark?Color.FromArgb(172,19,28,44):Color.FromArgb(205,233,241,252),75f);
+   Color.FromArgb(alpha,Program.Current.Start),
+   Color.FromArgb(alpha,Program.Current.End),75f);
   g.FillRectangle(tint,0,0,bounds.Width,bounds.Height);
  }
 }
+

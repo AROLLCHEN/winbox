@@ -9,12 +9,21 @@ class Layout {
 }
 class Settings {
  public bool Dark {get;set;}
+ public string? Style {get;set;}
+ public int? Transparency {get;set;}
+ public bool HideIcons {get;set;}
  public List<Layout> Boxes{get;set;}=[];
  public Dictionary<string,int> Pins{get;set;}=new();
 }
 static class Program {
  static string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WinBox","boxes.json");
- public static bool Dark=>config.Dark;
+ public static Palette Current=>Palette.All.FirstOrDefault(p=>p.Name==config.Style)??Palette.All[config.Dark?1:0];
+ public static bool Dark=>Current.Dark;
+ public static int Transparency=>Math.Clamp(config.Transparency??(Dark?38:24),0,100);
+ public static void SetTransparency(int t){
+  config.Transparency=t;
+  foreach(var w in windows)w.Invalidate();
+ }
  static Settings config=new();
  static List<Fence> windows=[];
  static NotifyIcon tray=new();
@@ -34,12 +43,13 @@ static class Program {
  Glass.Refresh();
  foreach(var b in config.Boxes)ShowBox(b);
  Scan();
+ if(config.HideIcons&&!DesktopIcons.Set(true))tray.ShowBalloonTip(3000,"WinBox","无法隐藏系统桌面图标",ToolTipIcon.Warning);
  using var timer=new System.Windows.Forms.Timer{Interval=2000};
  timer.Tick+=(_,_)=>{Glass.Refresh();Scan();};timer.Start();Application.Run();
- }finally{tray.Dispose();}
+ }finally{DesktopIcons.Restore();tray.Dispose();}
  }
  static void ShowBox(Layout b){
- var w=new Fence(b);windows.Add(w);w.Theme(config.Dark);w.Show();w.Attach();
+ var w=new Fence(b);windows.Add(w);w.Theme(Dark);w.Show();w.Attach();
  }
  public static void Save(){
  try{Directory.CreateDirectory(Path.GetDirectoryName(file)!);File.WriteAllText(file+".tmp",JsonSerializer.Serialize(config));File.Move(file+".tmp",file,true);}
@@ -48,13 +58,31 @@ static class Program {
  public static ContextMenuStrip Menu(Layout? box=null){
  var m=new ContextMenuStrip();
  var colors=new ToolStripMenuItem("分区配色");
- void Choice(string name,bool dark){
- colors.DropDownItems.Add(name,null,(_,_)=>{
- config.Dark=dark;
- foreach(var w in windows)w.Theme(dark);
- Save();});}
- Choice("雾白",false);Choice("石墨灰",true);m.Items.Add(colors);
- if(box!=null)m.Items.Add("重命名分区",null,(_,_)=>{
+ foreach(var palette in Palette.All){
+  var option=colors.DropDownItems.Add(palette.Name,null,(_,_)=>{
+   config.Style=palette.Name;config.Dark=palette.Dark;
+   foreach(var w in windows)w.Theme(Dark);
+   Save();
+  });
+  option.Tag=palette;
+ }
+ m.Items.Add(colors);
+ var slider=new TransparencySlider();
+ var host=new ToolStripControlHost(slider){AutoSize=false,Margin=Padding.Empty,Padding=Padding.Empty};
+ m.Items.Add(host);
+ var toggle=new ToolStripMenuItem("隐藏桌面图标");
+ m.Items.Add(toggle);
+ m.Opening+=(_,_)=>{
+  var hidden=DesktopIcons.Hidden;
+  toggle.Enabled=hidden.HasValue;
+  toggle.Text=hidden==true?"显示桌面图标":"隐藏桌面图标";
+  slider.Invalidate();
+ };
+ toggle.Click+=(_,_)=>{
+  bool hide=toggle.Text=="隐藏桌面图标";
+  if(!DesktopIcons.Set(hide)){MessageBox.Show("无法切换桌面图标，请检查资源管理器。","WinBox");return;}
+  config.HideIcons=hide;Save();
+ }; if(box!=null)m.Items.Add("重命名分区",null,(_,_)=>{
  var n=Microsoft.VisualBasic.Interaction.InputBox("分区名称","WinBox",box.Name).Trim();
  if(n.Length>0){box.Name=n;Save();windows[config.Boxes.IndexOf(box)].UpdateTitle();}});
  m.Items.Add("新建分区",null,(_,_)=>{
@@ -83,5 +111,6 @@ static class Program {
  }catch(IOException){}catch(UnauthorizedAccessException){}
  }
 }
+
 
 
