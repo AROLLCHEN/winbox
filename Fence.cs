@@ -216,7 +216,6 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  }
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-  g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
   if(Program.Liquid)lens.Paint(g,Bounds,b.Radius);
   else Glass.Paint(g,Bounds,dark);
   bool bright=Glass.IsBright(Bounds,!dark);

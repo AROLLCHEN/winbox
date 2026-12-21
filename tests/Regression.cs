@@ -45,6 +45,15 @@ partial class Fence {
   using var img=new Bitmap(Width,Height);
   using var g=Graphics.FromImage(img);
   Glass.Refresh();
+  using(var popup=new Bitmap(menu.Width,menu.Height)){
+   menu.DrawToBitmap(popup,menu.ClientRectangle);
+   foreach(var host in menu.Items.OfType<ToolStripControlHost>())
+    host.Control.DrawToBitmap(popup,host.Bounds);
+   if(output!=null)popup.Save(Path.Combine(output,"WinBox-menu.png"));
+   var shades=new HashSet<int>();
+   for(int y=12;y<34;y++)for(int x=45;x<88;x++)shades.Add(popup.GetPixel(x,y).R);
+   Assert(shades.Count>8,"antialiased menu text");
+  }
   foreach(bool details in new[]{true,false}){
    SetDetails(details);
    ClearItems();

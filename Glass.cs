@@ -15,6 +15,7 @@ static class Glass {
   using var p=Round(r,radius);using var brush=new SolidBrush(c);g.FillPath(brush,p);
  }
  public static void Text(Graphics g,string s,Font f,Rectangle r,Color c,bool left=false){
+  g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
   using var brush=new SolidBrush(c);
   using var format=new StringFormat(StringFormatFlags.NoWrap){
    Alignment=left?StringAlignment.Near:StringAlignment.Center,
