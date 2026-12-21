@@ -10,6 +10,7 @@ class Layout {
 class Settings {
  public bool Dark {get;set;}
  public string? Style {get;set;}
+ public int Blur {get;set;}=50;
  public int? Transparency {get;set;}
  public bool SnapEnabled {get;set;}=true;
  public bool HideIcons {get;set;}
@@ -20,6 +21,7 @@ static class Program {
  static string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WinBox","boxes.json");
  public static Palette Current=>Palette.All.FirstOrDefault(p=>p.Name==config.Style)??Palette.All[config.Dark?1:0];
  public static bool Dark=>Current.Dark;
+ public static int Blur=>Math.Clamp(config.Blur,0,100);
  public static int Transparency=>Math.Clamp(config.Transparency??(Dark?38:24),0,100);
  public static void SetTransparency(int t){
   config.Transparency=t;
@@ -72,9 +74,16 @@ static class Program {
   option.Tag=palette;
  }
  m.Items.Add(colors);
- var slider=new TransparencySlider();
- var host=new ToolStripControlHost(slider){AutoSize=false,Margin=Padding.Empty,Padding=Padding.Empty};
- m.Items.Add(host);
+ void AddSlider(string label,Func<int> read,Action<int> write){
+  var slider=new PercentSlider(label,read,write);
+  m.Items.Add(new ToolStripControlHost(slider){AutoSize=false,Margin=Padding.Empty,Padding=Padding.Empty});
+  m.Opening+=(_,_)=>slider.Invalidate();
+ }
+ AddSlider("背景透明度",()=>Transparency,SetTransparency);
+ AddSlider("高斯模糊",()=>Blur,value=>{
+  config.Blur=value;
+  Glass.ScheduleRefresh();
+ });
  var toggle=new ToolStripMenuItem("隐藏桌面图标");
  m.Items.Add(toggle);
  var align=new ToolStripMenuItem("动态对齐"){ToolTipText="按住 Alt 临时取消吸附"};
@@ -85,7 +94,6 @@ static class Program {
   var hidden=DesktopIcons.Hidden;
   toggle.Enabled=hidden.HasValue;
   toggle.Text=hidden==true?"显示桌面图标":"隐藏桌面图标";
-  slider.Invalidate();
  };
  toggle.Click+=(_,_)=>{
   bool hide=toggle.Text=="隐藏桌面图标";

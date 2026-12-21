@@ -18,19 +18,22 @@ record Palette(string Name,bool Dark,int Top,int Bottom){
  ];
 }
 
-class TransparencySlider:Control {
- public TransparencySlider(){
+class PercentSlider:Control {
+ readonly Func<int> read;
+ readonly Action<int> write;
+ public PercentSlider(string label,Func<int> read,Action<int> write){
+  this.read=read;this.write=write;
   DoubleBuffered=true;TabStop=true;Cursor=Cursors.Hand;
   Font=new Font("Microsoft YaHei UI",10);
-  AccessibleName="背景透明度";
+  AccessibleName=label;
  }
  const int Pad=16;
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
   g.Clear(Flyout.Surface);
   var ink=Flyout.Ink;
-  int t=Program.Transparency;
-  Glass.Text(g,"背景透明度",Font,new(Pad,1,120,28),ink,true);
+  int t=read();
+  Glass.Text(g,AccessibleName!,Font,new(Pad,1,120,28),ink,true);
   Glass.Text(g,t+"%",Font,new(Width-60,1,52,28),ink);
   int x=Pad+(Width-2*Pad)*t/100;
   Glass.Pill(g,new(Pad,37,Width-Pad*2,4),2,Color.FromArgb(48,ink));
@@ -38,15 +41,15 @@ class TransparencySlider:Control {
   using var brush=new SolidBrush(ink);
   g.FillEllipse(brush,x-7,32,14,14);
  }
- void Change(int value){Program.SetTransparency(Math.Clamp(value,0,100));Invalidate();}
+ void Change(int value){write(Math.Clamp(value,0,100));Invalidate();}
  void Slide(int x)=>Change((int)Math.Round((x-Pad)*100d/(Width-2*Pad)));
  protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Left){Capture=true;Slide(e.X);}}
  protected override void OnMouseMove(MouseEventArgs e){if(Capture&&e.Button==MouseButtons.Left)Slide(e.X);}
  protected override void OnMouseUp(MouseEventArgs e){Capture=false;Program.Save();}
- protected override void OnMouseWheel(MouseEventArgs e){Change(Program.Transparency+Math.Sign(e.Delta));Program.Save();}
+ protected override void OnMouseWheel(MouseEventArgs e){Change(read()+Math.Sign(e.Delta));Program.Save();}
  protected override bool IsInputKey(Keys key)=>key is Keys.Left or Keys.Right||base.IsInputKey(key);
  protected override void OnKeyDown(KeyEventArgs e){
-  if(e.KeyCode is Keys.Left or Keys.Right){Change(Program.Transparency+(e.KeyCode==Keys.Right?1:-1));Program.Save();}
+  if(e.KeyCode is Keys.Left or Keys.Right){Change(read()+(e.KeyCode==Keys.Right?1:-1));Program.Save();}
  }
 }
 

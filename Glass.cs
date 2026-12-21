@@ -18,16 +18,20 @@ static class Glass {
  }
  static Bitmap? wall;
  static string stamp="";
+ static readonly System.Windows.Forms.Timer pending=new(){Interval=55};
+ static Glass(){pending.Tick+=(_,_)=>{pending.Stop();Refresh();};}
+ public static void ScheduleRefresh()=>pending.Start();
  public static void Refresh(){
   try{
    var path=Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop","WallPaper","") as string;
    if(!File.Exists(path))return;
    var bounds=Screen.PrimaryScreen!.Bounds;
-   string id=path+File.GetLastWriteTimeUtc(path).Ticks+bounds.Size;
+   string id=path+File.GetLastWriteTimeUtc(path).Ticks+bounds.Size+"-"+Program.Blur;
    if(id==stamp)return;
    using var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
    using var src=Image.FromStream(stream);
-   int w=bounds.Width/6,h=bounds.Height/6;
+   int divisor=Math.Clamp(Program.Blur/8,1,8);
+   int w=bounds.Width/divisor,h=bounds.Height/divisor;
    using var small=new Bitmap(w,h);
    using(var g=Graphics.FromImage(small)){
     float scale=Math.Max((float)w/src.Width,(float)h/src.Height);
@@ -35,26 +39,39 @@ static class Glass {
     g.InterpolationMode=InterpolationMode.HighQualityBicubic;
     g.DrawImage(src,(w-x)/2,(h-y)/2,x,y);
    }
-   // Separable Gaussian, sigma 24 desktop pixels.
-   var kernel=Enumerable.Range(-12,25).Select(i=>Math.Exp(-i*i/32d)).ToArray();
-   double total=kernel.Sum();
-   Bitmap Pass(Bitmap input,bool horizontal){
-    var output=new Bitmap(w,h);
-    for(int y=0;y<h;y++)for(int x=0;x<w;x++){
-     double r=0,g=0,b=0;
-     for(int i=-12;i<=12;i++){
-      var c=input.GetPixel(horizontal?Math.Clamp(x+i,0,w-1):x,horizontal?y:Math.Clamp(y+i,0,h-1));
-      double k=kernel[i+12]/total;r+=c.R*k;g+=c.G*k;b+=c.B*k;
-     }
-     output.SetPixel(x,y,Color.FromArgb((int)r,(int)g,(int)b));
-    }
-    return output;
-   }
-   using var first=Pass(small,true);using var second=Pass(first,false);
-   var result=new Bitmap(second,bounds.Size);
+   // Keep the original 24 px sigma at 50%. Zero bypasses downsampling and convolution.
+   if(Program.Blur>0)Gaussian(small,Program.Blur*0.48/divisor);
+   var result=divisor==1?(Bitmap)small.Clone():new Bitmap(small,bounds.Size);
    wall?.Dispose();wall=result;stamp=id;
    foreach(Form f in Application.OpenForms)f.Invalidate();
   }catch(Exception e) when(e is IOException or ArgumentException or UnauthorizedAccessException){ }
+ }
+ static void Gaussian(Bitmap image,double sigma){
+  int w=image.Width,h=image.Height,r=(int)Math.Ceiling(3*sigma);
+  var k=Enumerable.Range(-r,2*r+1).Select(i=>Math.Exp(-i*i/(2*sigma*sigma))).ToArray();
+  double sum=k.Sum();
+  for(int i=0;i<k.Length;i++)k[i]/=sum;
+  var data=image.LockBits(new(0,0,w,h),System.Drawing.Imaging.ImageLockMode.ReadWrite,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+  try{
+   int[] pixels=new int[w*h],temp=new int[w*h];
+   System.Runtime.InteropServices.Marshal.Copy(data.Scan0,pixels,0,pixels.Length);
+   // Transpose each pass to keep both convolutions contiguous.
+   void Pass(int[] src,int[] dst,int width,int height){
+    Parallel.For(0,height,y=>{
+     for(int x=0;x<width;x++){
+      double red=0,green=0,blue=0;
+      for(int i=-r;i<=r;i++){
+       int c=src[y*width+Math.Clamp(x+i,0,width-1)];
+       double weight=k[i+r];
+       red+=((c>>16)&255)*weight;green+=((c>>8)&255)*weight;blue+=(c&255)*weight;
+      }
+      dst[x*height+y]=(-1<<24)|((int)(red+.5)<<16)|((int)(green+.5)<<8)|(int)(blue+.5);
+     }
+    });
+   }
+   Pass(pixels,temp,w,h);Pass(temp,pixels,h,w);
+   System.Runtime.InteropServices.Marshal.Copy(pixels,0,data.Scan0,pixels.Length);
+  }finally{image.UnlockBits(data);}
  }
  public static void Paint(Graphics g,Rectangle bounds,bool dark){
   g.Clear(Color.SlateGray);

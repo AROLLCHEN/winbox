@@ -10,7 +10,7 @@ class Flyout:ToolStripRenderer {
    if(menu.Width<26||menu.Height<26)return;
    using var p=Glass.Round(menu.ClientRectangle,12);menu.Region=new Region(p);
   };
-  menu.Size=new Size(208,menu.Items.Count*39+12+(menu.Items.OfType<ToolStripControlHost>().Any()?19:0));
+  menu.Size=new Size(208,menu.Items.Count*39+12+(menu.Items.OfType<ToolStripControlHost>().Count()*19));
   foreach(ToolStripItem item in menu.Items){
    item.AutoSize=false;item.Size=new Size(196,item is ToolStripControlHost?58:39);
    if(item is ToolStripMenuItem {HasDropDownItems:true} sub)Style((ToolStripDropDownMenu)sub.DropDown);
