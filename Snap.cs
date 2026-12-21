@@ -1,6 +1,34 @@
 namespace WinBox;
 
+[Flags] enum Edge {None=0,Left=1,Right=2,Top=4,Bottom=8}
 static class Snap {
+ public static Edge Hit(Point p,Size size,bool closed){
+  int margin=7;
+  bool corner=(p.X<19||p.X>=size.Width-19)&&(p.Y<19||p.Y>=size.Height-19);
+  if(corner&&!closed)margin=19;
+  var x=p.X<margin?Edge.Left:p.X>=size.Width-margin?Edge.Right:Edge.None;
+  var y=closed?Edge.None:p.Y<margin?Edge.Top:p.Y>=size.Height-margin?Edge.Bottom:Edge.None;
+  return x|y;
+ }
+ public static Rectangle Resize(Rectangle r,Edge edge,int dx,int dy,Rectangle area,IEnumerable<Rectangle> neighbors,bool snap){
+  int l=r.Left,t=r.Top,right=r.Right,bottom=r.Bottom;
+  int Adjust(int value,int limit,bool leading,bool horizontal){
+   if(!snap)return value;
+   int best=Threshold+1;
+   void Pick(int target){if(Math.Abs(target-value)<Math.Abs(best))best=target-value;}
+   Pick(limit);
+   foreach(var n in neighbors){
+    int low=horizontal?n.Left:n.Top,high=horizontal?n.Right:n.Bottom;
+    Pick(leading?low:high);Pick(leading?high+Gap:low-Gap);
+   }
+   return Math.Abs(best)<=Threshold?value+best:value;
+  }
+  if(edge.HasFlag(Edge.Left))l=Math.Clamp(Adjust(l+dx,area.Left,true,true),Math.Min(area.Left,right-260),right-260);
+  if(edge.HasFlag(Edge.Right))right=Math.Clamp(Adjust(right+dx,area.Right,false,true),l+260,Math.Max(l+260,area.Right));
+  if(edge.HasFlag(Edge.Top))t=Math.Clamp(Adjust(t+dy,area.Top,true,false),Math.Min(area.Top,bottom-152),bottom-152);
+  if(edge.HasFlag(Edge.Bottom))bottom=Math.Clamp(Adjust(bottom+dy,area.Bottom,false,false),t+152,Math.Max(t+152,area.Bottom));
+  return Rectangle.FromLTRB(l,t,right,bottom);
+ }
  const int Gap=12,Threshold=10;
  public static Rectangle Align(Rectangle r,Rectangle area,IEnumerable<Rectangle> neighbors,bool resize){
   int dx=Threshold+1,dy=Threshold+1;

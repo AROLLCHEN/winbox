@@ -73,6 +73,11 @@ static class Program {
  static void ShowBox(Layout b){
  var w=new Fence(b);windows.Add(w);w.Theme(Dark);w.Show();w.Attach();
  }
+ public static Rectangle Resize(Fence current,Rectangle initial,Edge edge,int dx,int dy){
+  var screen=Screen.FromRectangle(initial);
+  var neighbors=windows.Where(w=>w!=current&&w.Visible&&screen.Bounds.IntersectsWith(w.Bounds)).Select(w=>w.Bounds).ToArray();
+  return Snap.Resize(initial,edge,dx,dy,screen.WorkingArea,neighbors,config.SnapEnabled&&!Control.ModifierKeys.HasFlag(Keys.Alt));
+ }
  public static Rectangle Align(Fence current,Rectangle bounds,bool resize){
   if(!config.SnapEnabled||Control.ModifierKeys.HasFlag(Keys.Alt))return bounds;
   var screen=Screen.FromRectangle(bounds);

@@ -25,6 +25,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  int scroll,mode,pressed=-1;
  Point start,mouse=new(-1,-1);
  Rectangle initial;
+ Edge resizing;
  const int Header=52;
  int Columns=>Math.Max(2,(Width-24)/82);
  int Rows=>(paths.Count+Columns-1)/Columns;
@@ -189,7 +190,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   }
   if(Max>0){
    int track=Height-Header-22,len=Math.Max(15,track*Page/Rows);
-   Glass.Pill(g,new(Width-9,Header+scroll*(track-len)/Max,4,len),2,Color.FromArgb(120,ink));
+   Glass.Pill(g,new(Width-12,Header+scroll*(track-len)/Max,4,len),2,Color.FromArgb(120,ink));
   }
   using var pen=new Pen(Color.FromArgb(110,ink),1.5f);
   for(int d=5;d<=10;d+=5)g.DrawLine(pen,Width-10-d,Height-10,Width-10,Height-10-d);
@@ -202,13 +203,15 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   if(editor!=null){FinishRename(true);if(editor!=null)return;}
   if(e.Button!=MouseButtons.Left)return;
   Focus();start=Cursor.Position;initial=Bounds;pressed=Hit(e.Location);
+  resizing=Snap.Hit(e.Location,ClientSize,b.Closed);
+  if(resizing!=Edge.None){pressed=-1;mode=2;Capture=true;Lift();return;}
   if(e.Y<Header){
    if(history.Count>0&&e.X<48){Navigate(null);return;}
    if(e.X>=Width-49){Fold();return;}
    if(e.X>=Width-86){menu.Show(this,new Point(Width-85,45));return;}
    if(e.Clicks==2){Fold();return;}
    mode=1;Lift();
-  }else if(e.X>Width-24&&e.Y>Height-24){mode=2;Lift();}
+  }
   else if(e.X>Width-13&&Max>0)mode=3;
   else BeginSelection(e);
  }
@@ -242,18 +245,27 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  protected override void OnMouseMove(MouseEventArgs e){
   int old=Hit(mouse);mouse=e.Location;int index=Hit(mouse);
   if(old!=index)tip.SetToolTip(this,index<0?null:Path.GetFileName(paths[index]));
-  Cursor=e.Y<Header?(e.X>Width-86?Cursors.Hand:Cursors.SizeAll):e.X>Width-24&&e.Y>Height-24?Cursors.SizeNWSE:index>=0?Cursors.Hand:Cursors.Default;
+  var edge=mode==2?resizing:Snap.Hit(e.Location,ClientSize,b.Closed);
+  Cursor=edge switch{
+   Edge.Left or Edge.Right=>Cursors.SizeWE,
+   Edge.Top or Edge.Bottom=>Cursors.SizeNS,
+   (Edge.Left|Edge.Top) or (Edge.Right|Edge.Bottom)=>Cursors.SizeNWSE,
+   (Edge.Left|Edge.Bottom) or (Edge.Right|Edge.Top)=>Cursors.SizeNESW,
+   _=>e.Y<Header?(e.X>Width-86?Cursors.Hand:Cursors.SizeAll):index>=0?Cursors.Hand:Cursors.Default
+  };
   Invalidate();
 
   if(e.Button!=MouseButtons.Left)return;
   int dx=Cursor.Position.X-start.X,dy=Cursor.Position.Y-start.Y;
   if(mode is 1 or 2){
    var r=initial;
-   if(mode==1)r.Offset(dx,dy);
-   else r.Size=new Size(Math.Clamp(initial.Width+dx,260,Math.Max(260,Screen.FromRectangle(initial).WorkingArea.Right-initial.Left)),Math.Clamp(initial.Height+dy,152,Math.Max(152,Screen.FromRectangle(initial).WorkingArea.Bottom-initial.Top)));
-   r=Program.Align(this,r,mode==2);
-   if(mode==1){b.X=r.X;b.Y=r.Y;}
-   else{b.W=r.Width;b.H=r.Height;}
+   if(mode==1){
+    r.Offset(dx,dy);r=Program.Align(this,r,false);
+   }else{
+    r=Program.Resize(this,initial,resizing,dx,dy);
+    b.W=r.Width;if(!b.Closed)b.H=r.Height;
+   }
+   b.X=r.X;b.Y=r.Y;
    Place();
   }
   else if(mode==4)Marquee(e.Location);
