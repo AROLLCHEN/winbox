@@ -103,5 +103,35 @@ partial class Fence {
   Assert(saved.Boxes[0].Details,"saved mode");
   Assert(CompactMenu.Fit(new(4440,-500),new(290,320),new(1920,-520,2560,1552))==new Point(4150,-500),"secondary screen");
   Assert(CompactMenu.Fit(new(1880,1000),new(232,280),new(0,0,1920,1032))==new Point(1648,720),"bottom right");
+  var walls=(Dictionary<Rectangle,(string,Bitmap)>)typeof(Glass).GetField("walls",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;
+  foreach(var wall in walls.Values)wall.Item2.Dispose();
+  walls.Clear();
+  using var split=new Bitmap(Width,Height);
+  walls[Bounds]=("test",split);
+  using var shade=new SolidBrush(Color.FromArgb(85,85,85));
+  foreach(bool bright in new[]{true,false}){
+   Program.SetTransparency(bright?100:99);
+   using(var bg=Graphics.FromImage(split)){
+    bg.Clear(bright?Color.LightGray:shade.Color);
+    bg.FillRectangle(bright?shade:Brushes.LightGray,Width/4,0,Width,Height);
+   }
+   // The larger right side determines the foreground on both sides.
+   bool HasInk(Rectangle area){
+    for(int y=area.Top;y<area.Bottom;y++)for(int x=area.Left;x<area.Right;x++){
+     int value=img.GetPixel(x,y).R;
+     if(bright?value>235:value<60)return true;
+    }
+    return false;
+   }
+   SetDetails(true);
+   OnPaint(new PaintEventArgs(g,ClientRectangle));
+   Assert(HasInk(new(20,10,110,32))&&HasInk(new(Width-82,10,64,32)),"uniform title and buttons "+bright);
+   Assert(HasInk(new(42,Tile(0).Top,112,32))&&HasInk(new(LeftPad+NameWidth,Tile(0).Top,DateWidth,32)),"uniform details "+bright);
+   SetDetails(false);
+   OnPaint(new PaintEventArgs(g,ClientRectangle));
+   Rectangle Label(int i)=>new(Tile(i).Left+4,Tile(i).Top+(Step-58)/2+37,Cell-8,21);
+   Assert(HasInk(Label(0))&&HasInk(Label(3)),"uniform icon labels "+bright);
+  }
+  walls.Clear();
  }
 }

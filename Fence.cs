@@ -193,11 +193,10 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   }
   scroll=Math.Min(pendingScroll>0?pendingScroll:scroll,Max);pendingScroll=0;Invalidate();
  }
- void PaintSelection(Graphics g,Rectangle cell){
+ void PaintSelection(Graphics g,Rectangle cell,bool bright){
   var rect=Rectangle.Inflate(cell,-3,-2);
   int radius=b.Details?9:15;
   using var shape=Glass.Round(rect,radius);
-  bool bright=Glass.IsBright(PointToScreen(new Point(cell.Left+cell.Width/2,cell.Top+cell.Height/2)))??!dark;
   using var shadow=new Pen(Color.FromArgb(bright?58:32,18,29,42),2.4f);
   g.DrawPath(shadow,shape);
   using var tint=new LinearGradientBrush(rect,Color.Transparent,Color.Transparent,75f);
@@ -220,45 +219,38 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
   if(Program.Liquid)lens.Paint(g,Bounds,b.Radius);
   else Glass.Paint(g,Bounds,dark);
-  void LabelText(Graphics canvas,string s,Font font,Rectangle rect,Color color,bool left=false){
-   if(Program.Transparency>=60){
-    var p=new Point(Left+rect.Left+rect.Width/2,Top+rect.Top+rect.Height/2);
-    if(Glass.IsBright(p) is bool bright)color=bright?Color.FromArgb(12,20,32):Color.White;
-   }
-   Glass.Text(canvas,s,font,rect,color,left);
-  }
-  Color ink=dark?Color.White:Color.FromArgb(26,39,57);
-  Color muted=dark?Color.FromArgb(216,228,242):Color.FromArgb(74,91,110);
-  Color wash=Color.FromArgb(dark?32:20,ink);
+  bool bright=Glass.IsBright(Bounds,!dark);
+  Color ink=bright?Color.FromArgb(12,20,32):Color.White;
+  Color wash=Color.FromArgb(bright?20:32,ink);
   using var edge=new Pen(Color.FromArgb(over?230:84,Color.White),over?3:1);
   using var outline=Glass.Round(new(0,0,Width-1,Height-1),b.Radius);g.DrawPath(edge,outline);
   int offset=history.Count>0?36:0;
   string caption=current==null?b.Name:b.Name+"  ·  "+(Path.GetFileName(current) is {Length:>0} namePart?namePart:current);
   int w=Math.Min(Width-170-offset,TextRenderer.MeasureText(caption,heading).Width);
-  LabelText(g,caption,heading,new(19+offset,0,w,Header),ink,true);
+  Glass.Text(g,caption,heading,new(19+offset,0,w,Header),ink,true);
   Glass.Pill(g,new(25+offset+w,15,32,22),11,wash);
-  LabelText(g,paths.Count.ToString(),small,new(25+offset+w,15,32,22),muted);
+  Glass.Text(g,paths.Count.ToString(),small,new(25+offset+w,15,32,22),ink);
   void Button(int x,string glyph){
    Rectangle r=new(x,10,32,32);
    if(r.Contains(mouse))Glass.Pill(g,r,10,wash);
-   LabelText(g,glyph,symbol,r,ink);
+   Glass.Text(g,glyph,symbol,r,ink);
   }
   if(offset>0)Button(10,"\uE72B");
   Button(Width-82,"\uE712");Button(Width-45,b.Closed?"\uE70D":"\uE70E");
   if(b.Closed)return;
-  if(b.Details)DrawDetails(g,null,new Rectangle(LeftPad,Header,Cell,28),ink,muted);
+  if(b.Details)DrawDetails(g,null,new Rectangle(LeftPad,Header,Cell,28),ink);
   if(paths.Count==0){
    int y=ContentTop+(Height-ContentTop)/2;
-   LabelText(g,"\uE8B7",symbol,new(0,y-32,Width,26),muted);
-   LabelText(g,current==null?"拖入桌面图标":unavailable?"无法访问映射目录":"文件夹为空",Font,new(0,y-3,Width,24),muted);
+   Glass.Text(g,"\uE8B7",symbol,new(0,y-32,Width,26),ink);
+   Glass.Text(g,current==null?"拖入桌面图标":unavailable?"无法访问映射目录":"文件夹为空",Font,new(0,y-3,Width,24),ink);
   }
   for(int i=scroll*Columns;i<Math.Min(paths.Count,(scroll+Page)*Columns);i++){
    var r=Tile(i);
    if(!e.ClipRectangle.IntersectsWith(r))continue;
    bool chosen=selected.Contains(paths[i]);
-   if(chosen)PaintSelection(g,r);
+   if(chosen)PaintSelection(g,r,bright);
    else if(r.Contains(mouse))Glass.Pill(g,Rectangle.Inflate(r,-2,-2),12,wash);
-   if(b.Details){DrawDetails(g,paths[i],r,ink,muted,chosen);continue;}
+   if(b.Details){DrawDetails(g,paths[i],r,ink);continue;}
    int y=r.Y+(r.Height-58)/2;
    g.DrawImageUnscaled(IconFor(paths[i]),r.X+(Cell-32)/2,y);
    string name=Path.GetFileName(paths[i]);
@@ -266,7 +258,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    if(editingPath!=paths[i]){
     Rectangle captionRect=new(r.X+4,y+37,Cell-8,21);
 
-    LabelText(g,name,Font,captionRect,ink);
+    Glass.Text(g,name,Font,captionRect,ink);
    }
   }
   if(mode==4&&!marquee.IsEmpty){

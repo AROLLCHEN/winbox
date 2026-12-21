@@ -52,10 +52,7 @@ partial class Fence {
  int TypeWidth=>Cell>=470?96:0;
  int SizeWidth=>82;
  int NameWidth=>Cell-DateWidth-TypeWidth-SizeWidth;
- void DrawDetails(Graphics g,string? path,Rectangle r,Color ink,Color muted,bool chosen=false){
-  if(Program.Transparency>=60&&Glass.IsBright(new(Left+r.Left+60,Top+r.Top+r.Height/2)) is bool light)
-   ink=muted=light?Color.FromArgb(16,26,40):Color.White;
-  if(chosen)muted=ink;
+ void DrawDetails(Graphics g,string? path,Rectangle r,Color ink){
   string name="名称",date="修改日期",type="类型",size="大小";
   if(path==null){
    string mark=b.Descending?"  ↓":"  ↑";
@@ -72,16 +69,14 @@ partial class Fence {
    if(type=="快捷方式")name=Path.GetFileNameWithoutExtension(name);
    if(DateWidth==100&&date.Length>10)date=date[..10];
   }
-  void TextAt(string text,int x,int width,Color color){
+  void TextAt(string text,int x,int width){
    if(width<=0||text.Length==0)return;
    var cell=new Rectangle(r.Left+x,r.Top,width-6,r.Height);
-   if(Program.Transparency>=60&&Glass.IsBright(new(Left+cell.Left+Math.Min(42,width/2),Top+cell.Top+cell.Height/2)) is bool bright)
-    color=bright?Color.FromArgb(14,23,32):Color.White;
-   Glass.Text(g,text,Font,cell,color,true);
+   Glass.Text(g,text,Font,cell,ink,true);
   }
-  if(path==null||path!=editingPath)TextAt(name,30,NameWidth-30,ink);
-  TextAt(date,NameWidth,DateWidth,muted);
-  TextAt(type,NameWidth+DateWidth,TypeWidth,muted);
-  TextAt(size,Cell-SizeWidth,SizeWidth,muted);
+  if(path==null||path!=editingPath)TextAt(name,30,NameWidth-30);
+  TextAt(date,NameWidth,DateWidth);
+  TextAt(type,NameWidth+DateWidth,TypeWidth);
+  TextAt(size,Cell-SizeWidth,SizeWidth);
  }
 }

@@ -94,15 +94,26 @@ static class Glass {
    System.Runtime.InteropServices.Marshal.Copy(pixels,0,data.Scan0,pixels.Length);
   }finally{image.UnlockBits(data);}
  }
- public static bool? IsBright(Point p){
-  foreach(var (screen,entry) in walls){
-   if(!screen.Contains(p))continue;
-   var c=entry.Image.GetPixel(p.X-screen.X,p.Y-screen.Y);
-   var tint=Program.Current.Start;
-   double L(Color color)=>color.R*.213+color.G*.715+color.B*.072;
-   return L(c)*Program.Transparency+L(tint)*(100-Program.Transparency)>12500;
+ public static bool IsBright(Rectangle bounds,bool fallback){
+  int opacity=Program.Transparency;
+  if(opacity<60)return fallback;
+  // Sample the entire box even when only a single hovered row is repainted.
+  static double L(Color c)=>c.R*.213+c.G*.715+c.B*.072;
+  double sum=0;
+  int count=0;
+  for(int y=1;y<10;y+=2)for(int x=1;x<10;x+=2){
+   var point=new Point(bounds.Left+bounds.Width*x/10,bounds.Top+bounds.Height*y/10);
+   foreach(var (screen,entry) in walls){
+    if(!screen.Contains(point))continue;
+    sum+=L(entry.Image.GetPixel(point.X-screen.X,point.Y-screen.Y));
+    count++;
+    break;
+   }
   }
-  return null;
+  if(count==0)return fallback;
+  var palette=Program.Current;
+  double tint=(L(palette.Start)+L(palette.End))/2;
+  return sum/count*opacity+tint*(100-opacity)>12500;
  }
  public static void Paint(Graphics g,Rectangle bounds,bool dark){
   g.Clear(Color.SlateGray);
