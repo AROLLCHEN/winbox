@@ -96,11 +96,15 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  static Fence? front;
  bool lifting;
  void Lift(){
-  lifting=true;front=this;
+  lifting=true;front=this;useNormalMove=false;
   SetWindowPos(Handle,-1,0,0,0,0,0x213);
  }
  void ReleaseLift(){
   if(!lifting)return;
+  if(dragSurface!=null){
+   EndPresentation();
+   Invalidate();Update();
+  }
   lifting=false;reorder=true;
   if(!desktopActive)SetWindowPos(Handle,-2,0,0,0,0,0x213);
  }
@@ -165,17 +169,21 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  public void Shape(){
   using var outline=Glass.Round(ClientRectangle,Px(b.Radius));Region=new Region(outline);Invalidate();
  }
- void Place(){
-  var screen=mode==1?Screen.FromPoint(Cursor.Position):Screen.FromRectangle(new Rectangle(b.X,b.Y,b.W,b.H));
+ void Place(Screen? destination=null){
+  var screen=destination??Screen.FromRectangle(new Rectangle(b.X,b.Y,b.W,b.H));
   var a=screen.WorkingArea;
   int dpi=Dpi.For(screen);
   ScaleBox(b,dpi);ApplyDpi(dpi);
   b.W=Math.Clamp(b.W,Math.Min(Px(260),a.Width),a.Width);
   b.H=Math.Clamp(b.H,Math.Min(Px(152),a.Height),a.Height);
   b.X=Math.Clamp(b.X,a.Left,a.Right-b.W);b.Y=Math.Clamp(b.Y,a.Top,a.Bottom-b.H);
-  SetWindowPos(Handle,lifting||desktopActive?-1:1,b.X,b.Y,b.W,b.Closed?Header:b.H,0x230);
+  var target=new Rectangle(b.X,b.Y,b.W,b.Closed?Header:b.H);
+  if(mode==1&&lifting&&target.Size==ClientSize&&PresentDrag(target))return;
+  EndPresentation();
+  SetWindowPos(Handle,lifting||desktopActive?-1:1,b.X,b.Y,target.Width,target.Height,0x230);
   if(!lifting)reorder=true;
   Invalidate();
+  if(lifting)Update();
  }
  bool loading,unavailable,refreshAgain;
  public void ResetView(){history.Clear();offsets.Clear();pendingScroll=0;ClearItems();scroll=0;unavailable=false;Fill([]);Invalidate();}
@@ -228,9 +236,9 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   using var stroke=new Pen(rim,1.35f*uiDpi/96);
   g.DrawPath(stroke,shape);
  }
- void DrawBox(Graphics g,Rectangle clip,bool bright){
+ void DrawBox(Graphics g,Rectangle clip,bool bright,Rectangle target){
   g.SmoothingMode=SmoothingMode.AntiAlias;
-  lens.Paint(g,Bounds,Px(b.Radius));
+  lens.Paint(g,target,Px(b.Radius));
   Color ink=bright?Color.FromArgb(12,20,32):Color.White;
   Color wash=Color.FromArgb(bright?20:32,ink);
   using var edge=new Pen(Color.FromArgb(over?230:84,Color.White),Px(over?3:1));
@@ -348,6 +356,10 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   mode=0;pressed=-1;
  }
  protected override void OnMouseMove(MouseEventArgs e){
+  if(mode==1&&lifting&&e.Button==MouseButtons.Left){
+   MoveBox(Cursor.Position);
+   return;
+  }
   var previous=mouse;
   int old=Hit(mouse);mouse=e.Location;int index=Hit(mouse);
   if(old!=index)tip.SetToolTip(this,index<0?null:Path.GetFileName(paths[index]));
@@ -369,20 +381,10 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   }
   Invalidate();
   int dx=Cursor.Position.X-start.X,dy=Cursor.Position.Y-start.Y;
-  if(mode is 1 or 2){
-   var r=initial;
-   if(mode==1){
-    var cursor=Cursor.Position;
-    int dpi=Dpi.At(cursor);
-    ScaleBox(b,dpi);
-    r=new Rectangle(cursor.X-(int)Math.Round((start.X-initial.X)*(double)dpi/dragDpi),
-     cursor.Y-(int)Math.Round((start.Y-initial.Y)*(double)dpi/dragDpi),b.W,b.Closed?Dpi.Px(52,dpi):b.H);
-    r=Program.Align(this,r,false);
-   }else{
-    r=Program.Resize(this,initial,resizing,dx,dy);
-    b.W=r.Width;if(!b.Closed)b.H=r.Height;
-    b.ReferenceSize=(b.W,b.H,uiDpi);
-   }
+  if(mode==2){
+   var r=Program.Resize(this,initial,resizing,dx,dy);
+   b.W=r.Width;if(!b.Closed)b.H=r.Height;
+   b.ReferenceSize=(b.W,b.H,uiDpi);
    b.X=r.X;b.Y=r.Y;
    Place();
   }

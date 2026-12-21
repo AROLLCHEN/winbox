@@ -24,14 +24,22 @@ partial class Fence {
  }
  protected override void OnPaintBackground(PaintEventArgs e){} // The frame covers the entire clip.
  protected override void OnPaint(PaintEventArgs e){
-  if(Width<=0||Height<=0)return;
+  if(Width<=0||Height<=0||dragSurface!=null)return;
   if(frame?.Size!=ClientSize){
    frame?.Dispose();frame=new Bitmap(Width,Height,PixelFormat.Format32bppPArgb);scene=null;
   }
-  bool bright=Glass.IsBright(Bounds,!dark);
+  RenderFrame(frame,Bounds);
+  var canvas=e.Graphics;
+  var state=canvas.Save();
+  canvas.CompositingMode=CompositingMode.SourceCopy;
+  canvas.DrawImageUnscaled(frame,0,0);
+  canvas.Restore(state);
+ }
+ void RenderFrame(Bitmap destination,Rectangle target){
+  bool bright=Glass.IsBright(target,!dark);
   int button=ButtonRect(Px(10)).Contains(mouse)?1:ButtonRect(Width-Px(82)).Contains(mouse)?2:
    ButtonRect(Width-Px(45)).Contains(mouse)?3:0;
-  var next=new Scene(Bounds,uiDpi,Glass.Version,Program.Current,Program.Transparency,Program.Liquid,Program.UseGpu,
+  var next=new Scene(target,uiDpi,Glass.Version,Program.Current,Program.Transparency,Program.Liquid,Program.UseGpu,
    b.Radius,bright,b.Name,current,history.Count>0,b.Closed,b.Details,b.SortColumn,b.Descending,scroll,
    paths.Count,button,over,unavailable,mode==4?marquee:Rectangle.Empty,editingPath);
   bool full=scene!=next;
@@ -48,15 +56,10 @@ partial class Fence {
    if(!full)dirty=dirty.IsEmpty?tile:Rectangle.Union(dirty,tile);
   }
   if(!dirty.IsEmpty){
-   using var g=Graphics.FromImage(frame);
+   using var g=Graphics.FromImage(destination);
    if(!full)g.SetClip(dirty);
-   DrawBox(g,dirty,bright);scene=next;
+   DrawBox(g,dirty,bright,target);scene=next;
   }
-  var canvas=e.Graphics;
-  var state=canvas.Save();
-  canvas.CompositingMode=CompositingMode.SourceCopy;
-  canvas.DrawImageUnscaled(frame,0,0);
-  canvas.Restore(state);
  }
  void DrawFile(Graphics g,string path,Rectangle r,Color ink){
   var style=(r.Size,uiDpi,b.Details,ink);
