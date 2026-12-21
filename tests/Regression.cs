@@ -5,6 +5,7 @@ static class Regression {
  [STAThread] static void Main(string[] args){
   Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
   ApplicationConfiguration.Initialize();
+  if(args.FirstOrDefault()=="--bench"){Performance.Run();return;}
   var root=Directory.CreateTempSubdirectory("WinBox-tests-").FullName;
   try{
    void Set(string name,object value)=>typeof(Program).GetField(name,BindingFlags.Static|BindingFlags.NonPublic)!.SetValue(null,value);
