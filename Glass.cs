@@ -120,6 +120,13 @@ static class Glass {
   double tint=(L(palette.Start)+L(palette.End))/2;
   return sum/count*opacity+tint*(100-opacity)>12500;
  }
+ public static bool FindWallpaper(Rectangle bounds,out Bitmap bitmap,out Point origin){
+  foreach(var (screen,entry) in walls){
+   if(!screen.Contains(bounds))continue;
+   bitmap=entry.Image;origin=new(bounds.X-screen.X,bounds.Y-screen.Y);return true;
+  }
+  bitmap=null!;origin=default;return false;
+ }
  public static void PaintWallpaper(Graphics g,Rectangle bounds){
   g.CompositingMode=CompositingMode.SourceCopy;
   g.InterpolationMode=InterpolationMode.NearestNeighbor;

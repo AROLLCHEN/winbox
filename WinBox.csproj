@@ -15,4 +15,5 @@
   </PropertyGroup>
 
   <ItemGroup><Compile Remove="tests/**/*.cs" /></ItemGroup>
+  <Import Project="GlassGpu.props" />
 </Project>

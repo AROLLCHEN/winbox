@@ -6,7 +6,7 @@ partial class Fence {
  // A retained opaque frame handles expose events. Compare interaction state only
  // for visible slots so multi-select and moving the pointer never scan the folder.
  readonly record struct Scene(Rectangle Bounds,int Dpi,int Version,Palette Style,int Alpha,bool Liquid,
-  int Radius,bool Bright,string Title,string? Folder,bool Back,bool Closed,bool Details,int Sort,bool Descending,
+  bool Gpu,int Radius,bool Bright,string Title,string? Folder,bool Back,bool Closed,bool Details,int Sort,bool Descending,
   int Scroll,int Count,int Button,bool Drop,bool Unavailable,Rectangle Marquee,string? Edit);
  Scene? scene;
  Bitmap? frame;
@@ -31,7 +31,7 @@ partial class Fence {
   bool bright=Glass.IsBright(Bounds,!dark);
   int button=ButtonRect(Px(10)).Contains(mouse)?1:ButtonRect(Width-Px(82)).Contains(mouse)?2:
    ButtonRect(Width-Px(45)).Contains(mouse)?3:0;
-  var next=new Scene(Bounds,uiDpi,Glass.Version,Program.Current,Program.Transparency,Program.Liquid,
+  var next=new Scene(Bounds,uiDpi,Glass.Version,Program.Current,Program.Transparency,Program.Liquid,Program.UseGpu,
    b.Radius,bright,b.Name,current,history.Count>0,b.Closed,b.Details,b.SortColumn,b.Descending,scroll,
    paths.Count,button,over,unavailable,mode==4?marquee:Rectangle.Empty,editingPath);
   bool full=scene!=next;

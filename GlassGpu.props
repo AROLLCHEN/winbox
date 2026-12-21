@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.9.0" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Glass.hlsl" LogicalName="WinBox.Glass.hlsl" />
+  </ItemGroup>
+</Project>

@@ -68,6 +68,7 @@ class Flyout:ToolStripRenderer {
   int width=(int)Math.Round(item.Width/scale),height=(int)Math.Round(item.Height/scale);
   if(item.Selected||item.Pressed)Glass.Pill(g,new(0,1,width,height-2),8,Color.FromArgb(30,Ink));
   string icon=item.Text switch{
+   "GPU 加速"=>"\uE7F4",
    "查看"=>"\uE890","详细信息"=>"\uE8FD","图标"=>"\uE80A","开机启动"=>"\uE7E8",
    "设置"=>"\uE713","图标右键菜单"=>"\uE8FD","Windows 11 风格"=>"\uECA5","系统原生菜单"=>"\uE8BC",
    "打开"=>"\uE8E5","打开所在位置"=>"\uE8DA","复制文件地址"=>"\uE71B","属性"=>"\uE946","显示更多选项"=>"\uE712",

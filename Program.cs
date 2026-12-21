@@ -23,6 +23,7 @@ class Settings {
  public int Blur {get;set;}=50;
  public int? Transparency {get;set;}
  public bool Liquid {get;set;}=true;
+ public bool GpuAcceleration {get;set;}=true;
  public bool ModernMenu{get;set;}=true;
  public bool SnapEnabled {get;set;}=true;
  public bool HideIcons {get;set;}
@@ -33,6 +34,7 @@ static class Program {
  static string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WinBox","boxes.json");
  public static Palette Current=>Palette.All.FirstOrDefault(p=>p.Name==config.Style)??Palette.All[config.Dark?1:0];
  public static bool Liquid=>config.Liquid;
+ public static bool UseGpu=>Liquid&&config.GpuAcceleration;
  public static bool ModernMenu=>config.ModernMenu;
  public static bool Dark=>Current.Dark;
  public static int Blur=>Math.Clamp(config.Blur,0,100);
@@ -72,7 +74,7 @@ static class Program {
  watch.Tick+=(_,_)=>Fence.CheckDesktop(windows);watch.Start();
  using var timer=new System.Windows.Forms.Timer{Interval=10000};
  timer.Tick+=(_,_)=>Glass.Refresh();timer.Start();Application.Run();
- }finally{CompactMenu.Dismiss();DesktopIcons.Restore();tray.Dispose();}
+ }finally{GlassGpu.Reset();CompactMenu.Dismiss();DesktopIcons.Restore();tray.Dispose();}
  }
  static void AssignCategories(){
   if(config.CategoriesAssigned)return;
@@ -109,7 +111,12 @@ static class Program {
   m.Items.Add(view);
  }
  var liquid=new ToolStripMenuItem("液态玻璃");
- liquid.Click+=(_,_)=>{config.Liquid=!config.Liquid;foreach(var w in windows)w.Invalidate();Save();};
+ void RefreshRendering(){
+  GlassGpu.Reset();
+  foreach(var w in windows)w.Invalidate();
+  Save();
+ }
+ liquid.Click+=(_,_)=>{config.Liquid=!config.Liquid;RefreshRendering();};
  m.Opening+=(_,_)=>liquid.Checked=config.Liquid;m.Items.Add(liquid);
  var colors=new ToolStripMenuItem("分区配色");
  foreach(var palette in Palette.All){
@@ -184,6 +191,15 @@ static class Program {
  settings.DropDownOpening+=(_,_)=>login.Checked=LoginStart.Enabled;
  login.Click+=(_,_)=>LoginStart.Toggle();
  settings.DropDownItems.Add(login);
+ var gpu=new ToolStripMenuItem("GPU 加速");
+ settings.DropDownOpening+=(_,_)=>{
+  gpu.Checked=config.GpuAcceleration;
+  gpu.ToolTipText=!Liquid?"开启液态玻璃后生效":!gpu.Checked?"使用 CPU 绘制液态玻璃":
+   GlassGpu.Failure!=null?"显卡加速不可用，已切换到 CPU。重新开启可重试。":
+   GlassGpu.Adapter is string name?"液态玻璃 · Direct3D 11 · "+name:"使用显卡绘制液态玻璃";
+ };
+ gpu.Click+=(_,_)=>{config.GpuAcceleration=!config.GpuAcceleration;RefreshRendering();};
+ settings.DropDownItems.Add(gpu);
  var iconMenu=new ToolStripMenuItem("图标右键菜单");
  foreach(bool modern in new[]{true,false}){
   var choice=new ToolStripMenuItem(modern?"Windows 11 风格":"系统原生菜单");

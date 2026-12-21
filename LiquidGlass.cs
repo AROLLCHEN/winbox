@@ -6,33 +6,24 @@ namespace WinBox;
 
 sealed class LiquidGlass:IDisposable {
  Bitmap? layer;
- (Rectangle Bounds,int Radius,int Version,int Transparency,Palette Style,bool Liquid) key;
+ (Rectangle Bounds,int Radius,int Version,int Transparency,Palette Style,bool Liquid,bool Gpu) key;
+ internal bool UsedGpu{get;private set;}
  int[] pixels=[],tint=[];
  public void Dispose(){layer?.Dispose();}
  public void Paint(Graphics g,Rectangle bounds,int radius){
-  var next=(bounds,radius,Glass.Version,Program.Transparency,Program.Current,Program.Liquid);
+  var next=(bounds,radius,Glass.Version,Program.Transparency,Program.Current,Program.Liquid,Program.UseGpu);
   if(layer==null||key!=next){
    bool resize=layer?.Size!=bounds.Size;
    if(resize){
     layer?.Dispose();layer=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format32bppPArgb);
-    pixels=new int[bounds.Width*bounds.Height];
+    pixels=[];
    }
    int alpha=(int)Math.Round(255*(100-Program.Transparency)/100d);
    if(resize||key.Transparency!=Program.Transparency||key.Style!=Program.Current)
     BuildTint(layer!,alpha);
-   using(var canvas=Graphics.FromImage(layer!))Glass.PaintWallpaper(canvas,bounds);
-   if(alpha>0||Program.Liquid){
-    var data=layer!.LockBits(new(Point.Empty,bounds.Size),ImageLockMode.ReadWrite,PixelFormat.Format32bppPArgb);
-    try{
-     Marshal.Copy(data.Scan0,pixels,0,pixels.Length);
-     if(alpha>0)Blend(pixels,tint,255-alpha);
-     if(Program.Liquid){
-      if(resize||!key.Liquid||key.Radius!=radius)BuildBevel(bounds.Width,bounds.Height,radius);
-      Refract(bounds.Width);
-     }else if(key.Liquid){bevel=[];edge=[];}
-     Marshal.Copy(pixels,0,data.Scan0,pixels.Length);
-    }finally{layer.UnlockBits(data);}
-   }
+   UsedGpu=Program.UseGpu&&GlassGpu.TryRender(layer!,bounds,radius,alpha,tint);
+   if(UsedGpu){pixels=[];bevel=[];edge=[];}
+   else PaintCpu(layer!,bounds,radius,alpha,resize);
    key=next;
   }
   var state=g.Save();
@@ -40,10 +31,26 @@ sealed class LiquidGlass:IDisposable {
   g.DrawImageUnscaled(layer!,0,0);
   g.Restore(state);
  }
+ void PaintCpu(Bitmap image,Rectangle bounds,int radius,int alpha,bool resize){
+  using(var canvas=Graphics.FromImage(image))Glass.PaintWallpaper(canvas,bounds);
+  if(!Program.Liquid){bevel=[];edge=[];if(alpha==0)return;}
+  if(pixels.Length==0)pixels=new int[bounds.Width*bounds.Height];
+  var data=image.LockBits(new(Point.Empty,bounds.Size),ImageLockMode.ReadWrite,PixelFormat.Format32bppPArgb);
+  try{
+   Marshal.Copy(data.Scan0,pixels,0,pixels.Length);
+   if(alpha>0)Blend(pixels,tint,255-alpha);
+   if(Program.Liquid){
+    if(resize||bevel.Length==0||key.Radius!=radius)BuildBevel(bounds.Width,bounds.Height,radius);
+    Refract(bounds.Width);
+   }
+   Marshal.Copy(pixels,0,data.Scan0,pixels.Length);
+  }finally{image.UnlockBits(data);}
+ }
  // Tint is anchored to the window. Moving it only changes the wallpaper beneath.
  void BuildTint(Bitmap image,int alpha){
   if(alpha==0){tint=[];return;}
-  if(tint.Length!=pixels.Length)tint=new int[pixels.Length];
+  int count=image.Width*image.Height;
+  if(tint.Length!=count)tint=new int[count];
   var rect=new Rectangle(Point.Empty,image.Size);
   using(var canvas=Graphics.FromImage(image)){
    canvas.CompositingMode=CompositingMode.SourceCopy;

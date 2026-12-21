@@ -9,4 +9,5 @@
   <StartupObject>WinBox.Regression</StartupObject>
  </PropertyGroup>
  <ItemGroup><Compile Include="../*.cs" /></ItemGroup>
+ <Import Project="../GlassGpu.props" />
 </Project>

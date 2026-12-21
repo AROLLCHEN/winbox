@@ -17,9 +17,10 @@ static class Regression {
    using var w=new Fence(layout);
    Set("windows",new List<Fence>{w});_=w.Handle;
    using var watcher=new DirectoryMonitor(Program.Scan);Set("monitor",watcher);
-   w.Verify(sample,args.FirstOrDefault(),settings);
+   if(args.FirstOrDefault()=="--gpu")GpuRegression.Run(settings);
+   else w.Verify(sample,args.FirstOrDefault(),settings);
    w.Close();
-  }finally{Directory.Delete(root,true);}
+  }finally{GlassGpu.Reset();Directory.Delete(root,true);}
  }
 }
 partial class Fence {
@@ -144,6 +145,7 @@ partial class Fence {
   walls[Bounds]=("test",split);
   using var shade=new SolidBrush(Color.FromArgb(85,85,85));
   foreach(bool bright in new[]{true,false}){
+   GlassGpu.Reset(); // The synthetic wallpaper below is changed in place.
    Program.SetTransparency(bright?100:99);
    using(var bg=Graphics.FromImage(split)){
     bg.Clear(bright?Color.LightGray:shade.Color);
