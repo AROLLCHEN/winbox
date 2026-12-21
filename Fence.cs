@@ -169,12 +169,10 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   refreshAgain=false;
   loading=true;
   try{
-   var files=await Task.Run(()=>new DirectoryInfo(path).EnumerateFileSystemInfos()
-    .Where(x=>(x.Attributes&(FileAttributes.Hidden|FileAttributes.System))==0)
-    .OrderByDescending(x=>x is DirectoryInfo).ThenBy(x=>x.Name).Select(x=>x.FullName).ToList());
+   var files=await Task.Run(()=>new Dictionary<string,Metadata>(Entries(path)));
    if(IsDisposed||path!=current)return;
    if(unavailable){unavailable=false;Invalidate();}
-   Fill(files);
+   ApplyListing(files);
   }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
    if(!IsDisposed&&path==current){unavailable=true;Fill([]);Invalidate();}
   }finally{
@@ -184,13 +182,14 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  }
  public void Fill(List<string> next){
   if(editor!=null&&!finishing)return;
-  if(b.Details||b.SortColumn>=0){metadata.Clear();next=Sorted(next);Invalidate();}
+  if(next.Count==0){
+   metadata.Clear();
+   foreach(var icon in icons.Values)icon.Dispose();
+   icons.Clear();
+  }
+  next=Sorted(next);
   if(paths.SequenceEqual(next))return;
   paths=next;selected.IntersectWith(paths);pressed=-1;
-  var live=next.ToHashSet(StringComparer.OrdinalIgnoreCase);
-  foreach(var stale in icons.Keys.Where(p=>!live.Contains(p)).ToArray()){
-   icons[stale].Dispose();icons.Remove(stale);
-  }
   scroll=Math.Min(pendingScroll>0?pendingScroll:scroll,Max);pendingScroll=0;Invalidate();
  }
  void PaintSelection(Graphics g,Rectangle cell,bool bright){
@@ -241,7 +240,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   if(paths.Count==0){
    int y=ContentTop+(Height-ContentTop)/2;
    Glass.Text(g,"\uE8B7",symbol,new(0,y-32,Width,26),ink);
-   Glass.Text(g,current==null?"拖入桌面图标":unavailable?"无法访问映射目录":"文件夹为空",Font,new(0,y-3,Width,24),ink);
+   Glass.Text(g,current==null?"拖入文件、文件夹或快捷方式":unavailable?"无法访问映射目录":"文件夹为空",Font,new(0,y-3,Width,24),ink);
   }
   for(int i=scroll*Columns;i<Math.Min(paths.Count,(scroll+Page)*Columns);i++){
    var r=Tile(i);

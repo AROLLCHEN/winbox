@@ -1,18 +1,41 @@
 namespace WinBox;
 sealed class DirectoryMonitor:IDisposable {
  readonly Dictionary<string,FileSystemWatcher> watchers=new(StringComparer.OrdinalIgnoreCase);
- int dirty,restart;
- readonly System.Windows.Forms.Timer timer=new(){Interval=180};
- readonly Action scan;
+ readonly WindowsFormsSynchronizationContext ui=new();
+ readonly System.Windows.Forms.Timer fallback=new(){Interval=30000},burst=new(){Interval=32};
+ readonly Action<IReadOnlySet<string>?> scan;
+ readonly object gate=new();
+ HashSet<string> pending=new(StringComparer.OrdinalIgnoreCase);
+ int restart;
+ bool scheduled,disposed;
  long last;
- public DirectoryMonitor(Action action){
-  scan=action;last=Environment.TickCount64;
-  timer.Tick+=(_,_)=>{
-   if(Interlocked.Exchange(ref dirty,0)==0&&Environment.TickCount64-last<30000)return;
-   last=Environment.TickCount64;
-   scan();
-  };
-  timer.Start();
+ public DirectoryMonitor(Action<IReadOnlySet<string>?> action){
+  scan=action;
+  fallback.Tick+=(_,_)=>scan(null);
+  burst.Tick+=(_,_)=>{burst.Stop();Flush();};
+  fallback.Start();
+ }
+ void Queue(string folder){
+  lock(gate){
+   if(disposed)return;
+   pending.Add(folder);
+   if(scheduled)return;
+   scheduled=true;
+   ui.Post(_=>{
+    if(disposed)return;
+    // Dispatch isolated changes immediately. Coalesce bursts to keep the UI responsive.
+    if(Environment.TickCount64-last<32)burst.Start();else Flush();
+   },null);
+  }
+ }
+ void Flush(){
+  HashSet<string> folders;
+  lock(gate){
+   if(disposed)return;
+   folders=pending;pending=new(StringComparer.OrdinalIgnoreCase);scheduled=false;
+  }
+  last=Environment.TickCount64;
+  scan(Volatile.Read(ref restart)!=0?null:folders);
  }
  public void Sync(IEnumerable<string> folders){
   if(Interlocked.Exchange(ref restart,0)!=0){
@@ -29,15 +52,16 @@ sealed class DirectoryMonitor:IDisposable {
    try{
     watcher=new FileSystemWatcher(path){NotifyFilter=NotifyFilters.DirectoryName|NotifyFilters.FileName|NotifyFilters.Attributes|NotifyFilters.Size|NotifyFilters.LastWrite};
     watcher.Created+=Changed;watcher.Renamed+=Changed;watcher.Deleted+=Changed;watcher.Changed+=Changed;
-    watcher.Error+=(_,_)=>{Interlocked.Exchange(ref restart,1);Interlocked.Exchange(ref dirty,1);};
+    watcher.Error+=(_,_)=>{Interlocked.Exchange(ref restart,1);Queue(path);};
     watcher.EnableRaisingEvents=true;watchers.Add(path,watcher);
    }catch(Exception ex) when(ex is IOException or ArgumentException or UnauthorizedAccessException){
     watcher?.Dispose();
    }
   }
  }
- void Changed(object sender,FileSystemEventArgs e)=>Interlocked.Exchange(ref dirty,1);
+ void Changed(object sender,FileSystemEventArgs e)=>Queue(((FileSystemWatcher)sender).Path);
  public void Dispose(){
-  timer.Dispose();foreach(var watcher in watchers.Values)watcher.Dispose();
+  lock(gate)disposed=true;
+  ui.Dispose();fallback.Dispose();burst.Dispose();foreach(var watcher in watchers.Values)watcher.Dispose();
  }
 }

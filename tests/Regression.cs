@@ -43,6 +43,16 @@ partial class Fence {
   Wait(()=>paths.Contains(FileAt("例子.txt")),"watch rename");
   File.Delete(FileAt("例子.txt"));
   Wait(()=>paths.Count==2,"watch delete");
+  string note=FileAt("说明.txt");
+  File.AppendAllText(note,"1234");
+  Wait(()=>!loading&&ReadInfo(note).Bytes==10,"watch size without name change");
+  File.SetAttributes(note,FileAttributes.Hidden);
+  Wait(()=>!paths.Contains(note),"hidden excluded");
+  File.SetAttributes(note,FileAttributes.Normal);
+  Wait(()=>paths.Contains(note),"visible again");
+  var unchanged=paths;
+  Program.Scan();Wait(()=>!loading,"rescan complete");
+  Assert(ReferenceEquals(paths,unchanged),"unchanged list reused");
   using var img=new Bitmap(Width,Height);
   using var g=Graphics.FromImage(img);
   Glass.Refresh();

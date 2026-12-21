@@ -165,7 +165,7 @@ static class Program {
  if(n.Length>0){box.Name=n;Save();windows[config.Boxes.IndexOf(box)].UpdateTitle();}});
  m.Items.Add("新建分区",null,(_,_)=>{
  var anchor=Cursor.Position;
- var n=Microsoft.VisualBasic.Interaction.InputBox("将图标拖入新分区即可分组","WinBox","常用").Trim();
+ var n=Microsoft.VisualBasic.Interaction.InputBox("将文件、文件夹或快捷方式拖入新分区即可分组","WinBox","常用").Trim();
  if(n.Length==0)return;
  var rect=Placement.Find(Screen.FromPoint(anchor).WorkingArea,windows.Select(w=>w.Bounds),anchor);
  var b=new Layout{Name=n,X=rect.X,Y=rect.Y,W=rect.Width,H=rect.Height};
@@ -219,20 +219,26 @@ static class Program {
   windows[config.Boxes.IndexOf(box)].ResetView();
   Save();Scan();
  }
- public static void Scan(){
- monitor?.Sync(windows.Select(w=>w.CurrentFolder??desktop).Append(desktop));
- try{
- var groups=new List<string>[windows.Count];for(int i=0;i<groups.Length;i++)groups[i]=[];
- foreach(var f in new DirectoryInfo(desktop).EnumerateFileSystemInfos().OrderBy(f=>f.Name)){
- if((f.Attributes&(FileAttributes.Hidden|FileAttributes.System))!=0||f.Name.StartsWith("~$"))continue;
- int category=f is DirectoryInfo?0:f.Extension.ToLowerInvariant() is ".lnk" or ".url" or ".exe"?1:2;
- int k=config.Pins.TryGetValue(f.FullName,out var pin)?pin:config.Boxes.FindIndex(b=>b.Category==category);
- if(k<0||k>=groups.Length)k=config.Boxes.FindIndex(b=>b.Folder==null);
- if(k>=0)groups[k].Add(f.FullName);}
- for(int i=0;i<windows.Count;i++){
-  if(windows[i].CurrentFolder is string folder)windows[i].RefreshFolder(folder);
-  else windows[i].Fill(groups[i]);
- }
- }catch(IOException){}catch(UnauthorizedAccessException){}
+ public static void Scan()=>Scan(null);
+ public static void Scan(IReadOnlySet<string>? changed){
+  if(changed==null)monitor?.Sync(windows.Select(w=>w.CurrentFolder??desktop));
+  foreach(var w in windows)
+   if(w.CurrentFolder is string folder&&(changed==null||changed.Contains(folder)))w.RefreshFolder(folder);
+  if(changed!=null&&!changed.Contains(desktop)||windows.All(w=>w.CurrentFolder!=null))return;
+  try{
+   var groups=new Dictionary<string,Fence.Metadata>[windows.Count];
+   for(int i=0;i<groups.Length;i++)groups[i]=[];
+   int fallback=config.Boxes.FindIndex(b=>b.Folder==null);
+   int[] categories=[config.Boxes.FindIndex(b=>b.Category==0),config.Boxes.FindIndex(b=>b.Category==1),config.Boxes.FindIndex(b=>b.Category==2)];
+   foreach(var (path,info) in Fence.Entries(desktop)){
+    if(Path.GetFileName(path.AsSpan()).StartsWith("~$"))continue;
+    int category=info.Folder?0:info.Kind is "快捷方式" or "应用程序"?1:2;
+    int k=config.Pins.TryGetValue(path,out var pin)?pin:categories[category];
+    if(k<0||k>=groups.Length)k=fallback;
+    if(k>=0)groups[k].Add(path,info);
+   }
+   for(int i=0;i<windows.Count;i++)
+    if(windows[i].CurrentFolder==null)windows[i].ApplyListing(groups[i]);
+  }catch(IOException){}catch(UnauthorizedAccessException){}
  }
 }

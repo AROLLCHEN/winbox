@@ -7,25 +7,11 @@ partial class Fence {
   b.Details=value;
   scroll=Math.Min(first/Columns,Max);
   if(focus>=0&&focus<paths.Count)scroll=Math.Clamp(scroll,Math.Max(0,focus/Columns-Page+1),Math.Min(Max,focus/Columns));
-  metadata.Clear();if(value)paths=Sorted(paths);Invalidate();Program.Save();
- }
- readonly record struct Metadata(DateTime Modified,string Kind,long Bytes);
- readonly Dictionary<string,Metadata> metadata=[];
- Metadata ReadInfo(string path){
-  if(metadata.TryGetValue(path,out var existing))return existing;
-  try{
-   var info=new FileInfo(path);
-   bool folder=info.Attributes.HasFlag(FileAttributes.Directory);
-   string ext=info.Extension.ToLowerInvariant();
-   string kind=folder?"文件夹":ext switch{".lnk" or ".url"=>"快捷方式",".exe"=>"应用程序",""=>"文件",_=>ext[1..].ToUpperInvariant()+" 文件"};
-   return metadata[path]=new(info.LastWriteTime,kind,folder?-1:info.Length);
-  }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
-   return metadata[path]=new(DateTime.MinValue,"",-1);
-  }
+  Invalidate();Program.Save();
  }
  [System.Runtime.InteropServices.DllImport("shlwapi",CharSet=System.Runtime.InteropServices.CharSet.Unicode,ExactSpelling=true)]
  static extern int StrCmpLogicalW(string a,string b);
- static readonly IComparer<string> Natural=Comparer<string>.Create((a,b)=>StrCmpLogicalW(Path.GetFileName(a),Path.GetFileName(b)));
+ static readonly IComparer<string> Natural=Comparer<string>.Create(StrCmpLogicalW);
  List<string> Sorted(List<string> files){
   if(b.SortColumn<0)return files;
   IOrderedEnumerable<string> Order<T>(Func<string,T> key,IComparer<T>? comparer=null)=>
@@ -34,9 +20,9 @@ partial class Fence {
    1=>Order(p=>ReadInfo(p).Modified),
    2=>Order(p=>ReadInfo(p).Kind),
    3=>Order(p=>ReadInfo(p).Bytes),
-   _=>Order(p=>p,Natural)
+   _=>Order(p=>Path.GetFileName(p),Natural)
   };
-  return ordered.ThenBy(p=>p,Natural).ToList();
+  return b.SortColumn==0?ordered.ToList():ordered.ThenBy(p=>Path.GetFileName(p),Natural).ToList();
  }
  void SortAt(int x){
   int local=x-LeftPad;
