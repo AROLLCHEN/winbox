@@ -87,6 +87,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  static nint previousForeground,previousShell,previousNeighbor;
  [DllImport("user32")]static extern int GetWindowLongW(nint h,int index);
  [DllImport("user32")]static extern nint GetWindow(nint h,int command);
+ [DllImport("user32",EntryPoint="SetWindowLongPtrW")]static extern nint SetDesktopOwner(nint hwnd,int index,nint owner);
  [DllImport("user32")]static extern bool IsIconic(nint h);
  [DllImport("user32")]static extern nint BeginDeferWindowPos(int count);
  [DllImport("user32")]static extern nint DeferWindowPos(nint batch,nint window,nint after,int x,int y,int w,int height,uint flags);
@@ -144,6 +145,18 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   bool IsBox(nint h)=>boxes.Any(w=>w.IsHandleCreated&&w.Handle==h);
   if(fg!=0&&fg!=shell&&CompactMenu.IsActive&&!IsBox(fg)&&!CompactMenu.Owns(fg))CompactMenu.Dismiss();
   var ordered=boxes.Where(w=>w.IsHandleCreated&&!w.raised).OrderByDescending(w=>w==front).ToArray();
+  // Keep each top-level box above the desktop in the shell's own Z-order
+  // transaction. Waiting for EVENT_OBJECT_REORDER alone can miss a frame.
+  // Ownership leaves coordinates, DPI and rendering under WinBox control.
+  const int owner=4,ownerIndex=-8; // GW_OWNER, GWLP_HWNDPARENT
+  if(shell!=0){
+   foreach(var box in ordered){
+    if(GetWindow(box.Handle,owner)==shell)continue;
+    if(IntPtr.Size==8)SetDesktopOwner(box.Handle,ownerIndex,shell);
+    else SetWindowLongW(box.Handle,ownerIndex,(int)shell);
+   }
+   neighbor=GetWindow(shell,previous);
+  }
   // A foreground change often leaves the entire stack intact. Don't submit
   // another Z-order transaction while DWM is already showing the right frame.
   bool InPlace(){

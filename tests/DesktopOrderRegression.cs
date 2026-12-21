@@ -48,7 +48,14 @@ partial class Fence {
   Check("blank click before timer");
   ArrangeDesktop(boxes,desktop.Handle,Handle);
   Check("blank click after timer");
-  SetWindowPos(desktop.Handle,0,0,0,0,0,0x213);
+  if(!boxes.All(w=>GetWindow(w.Handle,4)==desktop.Handle))throw new Exception("Missing desktop owner");
+  // Move the whole owner group, as Show Desktop does.
+  if(!SetWindowPos(desktop.Handle,0,0,0,0,0,0x13)||!Above(desktop.Handle,app.Handle))
+   throw new Exception("Desktop did not move");
+  // DWM can sample the stack before WinEvent or timer callbacks run.
+  if(!boxes.All(w=>Above(w.Handle,desktop.Handle)&&Above(video.Handle,w.Handle)))
+   throw new Exception("Desktop covered a box before reorder callback");
+  Console.WriteLine("PASS no desktop-only interval before callback");
   ArrangeDesktop(boxes,desktop.Handle,desktop.Handle);
   if(!boxes.All(w=>Above(w.Handle,desktop.Handle)&&Above(video.Handle,w.Handle)))
    throw new Exception("Show Desktop order");
@@ -56,6 +63,14 @@ partial class Fence {
   SetWindowPos(desktop.Handle,app.Handle,0,0,0,0,0x213);
   ArrangeDesktop(boxes,desktop.Handle,desktop.Handle);
   Check("restore desktop without focus change");
+  // A shell that moves independently still needs the reorder fallback.
+  SetWindowPos(desktop.Handle,0,0,0,0,0,0x213);
+  ArrangeDesktop(boxes,desktop.Handle,desktop.Handle);
+  if(!boxes.All(w=>Above(w.Handle,desktop.Handle)&&Above(video.Handle,w.Handle)))
+   throw new Exception("Independent desktop move");
+  SetWindowPos(desktop.Handle,app.Handle,0,0,0,0,0x213);
+  ArrangeDesktop(boxes,desktop.Handle,desktop.Handle);
+  Check("independent desktop move and restore");
   mode=1;Lift();
   Check("title press without dragging");
   RaiseForDrag();
