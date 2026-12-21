@@ -14,6 +14,7 @@ class Settings {
  public string? Style {get;set;}
  public int Blur {get;set;}=50;
  public int? Transparency {get;set;}
+ public bool ModernMenu{get;set;}=true;
  public bool SnapEnabled {get;set;}=true;
  public bool HideIcons {get;set;}
  public List<Layout> Boxes{get;set;}=[];
@@ -22,6 +23,7 @@ class Settings {
 static class Program {
  static string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WinBox","boxes.json");
  public static Palette Current=>Palette.All.FirstOrDefault(p=>p.Name==config.Style)??Palette.All[config.Dark?1:0];
+ public static bool ModernMenu=>config.ModernMenu;
  public static bool Dark=>Current.Dark;
  public static int Blur=>Math.Clamp(config.Blur,0,100);
  public static int Transparency=>Math.Clamp(config.Transparency??(Dark?38:24),0,100);
@@ -136,6 +138,15 @@ static class Program {
    RemoveBox(box);
  });
  m.Items.Add("打开桌面文件夹",null,(_,_)=>Open(desktop));
+ var settings=new ToolStripMenuItem("设置");
+ var iconMenu=new ToolStripMenuItem("图标右键菜单");
+ foreach(bool modern in new[]{true,false}){
+  var choice=new ToolStripMenuItem(modern?"Windows 11 风格":"系统经典菜单");
+  choice.Click+=(_,_)=>{config.ModernMenu=modern;Save();};
+  iconMenu.DropDownOpening+=(_,_)=>choice.Checked=ModernMenu==modern;
+  iconMenu.DropDownItems.Add(choice);
+ }
+ settings.DropDownItems.Add(iconMenu);m.Items.Add(settings);
  m.Items.Add("退出 WinBox",null,(_,_)=>Application.Exit());
  Flyout.Style(m);return m;
  }

@@ -31,7 +31,7 @@ sealed class ShellMenu:NativeWindow {
      extended.HandleMenuMsg2((uint)m.Msg,m.WParam,m.LParam,out var result)==0){m.Result=result;return;}
   base.WndProc(ref m);
  }
- public void Show(Form owner,string path,Point at){
+ public void Show(Form owner,string path,Point at,string? verb=null){
   Item? item=null;Context? context=null;
   nint menu=CreatePopupMenu();
   try{
@@ -42,6 +42,14 @@ sealed class ShellMenu:NativeWindow {
    uint flags=Control.ModifierKeys.HasFlag(Keys.Shift)?0x100u:0;
    Marshal.ThrowExceptionForHR(context.QueryContextMenu(menu,0,1,0x7fff,flags));
    SetForegroundWindow(owner.Handle);
+   if(verb!=null){
+    nint name=Marshal.StringToCoTaskMemAnsi(verb);
+    try{
+     var action=new Command{size=Marshal.SizeOf<Command>(),owner=owner.Handle,verb=name,show=1};
+     context.InvokeCommand(ref action);
+    }finally{Marshal.FreeCoTaskMem(name);}
+    return;
+   }
    int id=TrackPopupMenuEx(menu,0x102,at.X,at.Y,owner.Handle,0);
    if(id>0){
     var cmd=new Command{size=Marshal.SizeOf<Command>(),owner=owner.Handle,verb=id-1,show=1};

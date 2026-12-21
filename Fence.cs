@@ -69,6 +69,7 @@ class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos(nint h,
    SetWindowPos(box.Handle,active?-1:-2,0,0,0,0,0x13);
    if(!active)SetWindowPos(box.Handle,1,0,0,0,0,0x13);
   }
+  Flyout.RaiseMenus();
  }
  public void Attach()=>Place();
  protected override void OnResize(EventArgs e){
@@ -183,7 +184,9 @@ class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos(nint h,
    if(hit<0)menu.Show(Cursor.Position);
    else{
     tip.Hide(this);
-    new ShellMenu().Show(this,paths[hit],PointToScreen(e.Location));
+    var point=PointToScreen(e.Location);
+    if(Program.ModernMenu&&!ModifierKeys.HasFlag(Keys.Shift))CompactMenu.Show(this,paths[hit],point);
+    else new ShellMenu().Show(this,paths[hit],point);
     Program.Scan();
    }
    return;
