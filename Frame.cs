@@ -36,26 +36,43 @@ partial class Fence {
   canvas.Restore(state);
  }
  void RenderFrame(Bitmap destination,Rectangle target){
-  bool bright=Glass.IsBright(target,!dark);
+  bool bright=dragBright??Glass.IsBright(target,!dark);
   int button=ButtonRect(Px(10)).Contains(mouse)?1:ButtonRect(Width-Px(82)).Contains(mouse)?2:
    ButtonRect(Width-Px(45)).Contains(mouse)?3:0;
   var next=new Scene(target,uiDpi,Glass.Version,Program.Current,Program.Transparency,Program.Liquid,Program.UseGpu,
    b.Radius,bright,b.Name,current,history.Count>0,b.Closed,b.Details,b.SortColumn,b.Descending,scroll,
    paths.Count,button,over,unavailable,mode==4?marquee:Rectangle.Empty,editingPath);
   bool full=scene!=next;
+  bool rebuild=scene is not Scene last||last.Bounds.Size!=target.Size||(last with { Bounds=target })!=next;
   int first=scroll*Columns,count=b.Closed?0:Math.Clamp(paths.Count-first,0,Page*Columns);
-  if(slots.Length!=count){slots=new Slot[count];full=true;}
+  if(slots.Length!=count){slots=new Slot[count];full=rebuild=true;}
   var dirty=full?ClientRectangle:Rectangle.Empty;
   // Match OnMouseMove's invalidation at the gaps between rows and icons.
   int hovered=Hit(mouse);
   for(int j=0;j<count;j++){
-   string path=paths[first+j];var tile=Tile(first+j);
+   string path=paths[first+j];
    var slot=new Slot(path,metadata.GetValueOrDefault(path),selected.Contains(path),first+j==hovered);
    if(slots[j]==slot)continue;
+   rebuild=true;
    slots[j]=slot;
-   if(!full)dirty=dirty.IsEmpty?tile:Rectangle.Union(dirty,tile);
+   if(!full){
+    var tile=Tile(first+j);
+    dirty=dirty.IsEmpty?tile:Rectangle.Union(dirty,tile);
+   }
   }
   if(!dirty.IsEmpty){
+   if(dragSurface!=null){
+    if(rebuild){
+     using(var content=Graphics.FromImage(destination)){
+      content.Clear(Color.Transparent);content.SmoothingMode=SmoothingMode.AntiAlias;
+      DrawContent(content,ClientRectangle,bright);
+     }
+     dragSurface.CacheContent();
+    }
+    lens.RenderBackground(destination,target,Px(b.Radius));
+    dragSurface.Composite();
+    scene=next;return;
+   }
    using var g=Graphics.FromImage(destination);
    if(!full)g.SetClip(dirty);
    DrawBox(g,dirty,bright,target);scene=next;

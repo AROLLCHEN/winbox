@@ -39,7 +39,7 @@ partial class Fence {
   int failures=0;
   void StartMove(){
    initial=Bounds;dragDpi=uiDpi;start=new(Left+Px(90),Top+Px(25));
-   mouse=PointToClient(start);Lift();mode=1;
+   mouse=PointToClient(start);mode=1;Lift();
   }
   void CheckReleased(){
    if(lifting||mode!=0||dragSurface!=null||(GetWindowLongW(Handle,ExStyle)&Layered)!=0||
@@ -84,14 +84,61 @@ partial class Fence {
    OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,mouse.X,mouse.Y,0));
    CheckReleased();
    Console.WriteLine("PASS synchronous fallback");
+   // Drag a real label between two solid backgrounds. Check the rendered ink
+   // for both title and filename, as well as reuse of the cached label.
+   using var split=new Bitmap(area.Width,area.Height,PixelFormat.Format32bppPArgb);
+   using(var g=Graphics.FromImage(split)){
+    g.Clear(Color.FromArgb(40,40,40));
+    g.FillRectangle(Brushes.Gainsboro,area.Width/2,0,area.Width,area.Height);
+   }
+   walls[area]=("contrast",split);
+   var file=Path.Combine(b.Folder!,"拖动字色测试.txt");
+   File.WriteAllText(file,"test");ApplyListing(new(Entries(b.Folder!)));
+   var left=new Point(area.Left+30,area.Top+60);
+   var right=new Point(area.Right-Width-30,left.Y);
+   Point FindInk(Bitmap image,Rectangle rect,Color color){
+    for(int y=rect.Top;y<rect.Bottom;y++)
+     for(int x=rect.Left;x<rect.Right;x++)
+      if(image.GetPixel(x,y).ToArgb()==color.ToArgb())return new(x,y);
+    throw new Exception("Missing opaque text "+rect);
+   }
+   foreach(var (liquid,gpu,details) in new[]{(true,true,false),(true,false,true),(false,false,false)}){
+    settings.Liquid=liquid;settings.GpuAcceleration=gpu;b.Details=details;
+    b.X=left.X;b.Y=left.Y;Attach();Refresh();
+    foreach(bool bright in new[]{false,true}){
+     var ink=bright?Color.FromArgb(12,20,32):Color.White;
+     var title=FindInk(frame!,new(Px(20),Px(12),Px(62),Px(30)),ink);
+     var tile=Tile(0);
+     var name=FindInk(frame!,details?new(tile.Left+Px(31),tile.Top,Px(65),tile.Height):
+      new(tile.Left,tile.Bottom-Px(31),tile.Width,Px(28)),ink);
+     var label=labels[file].Image;
+     var from=Location;
+     var to=bright?left:right;
+     StartMove();
+     for(int i=1;i<=12;i++){
+      MoveBox(new(from.X+(to.X-from.X)*i/12+Px(90),to.Y+Px(25)));
+      var image=dragSurface!.Image;
+      if(scene?.Bright!=bright||labels[file].Image!=label||
+         image.GetPixel(title.X,title.Y).ToArgb()!=ink.ToArgb()||
+         image.GetPixel(name.X,name.Y).ToArgb()!=ink.ToArgb())
+       throw new Exception($"Changed text during drag at {Bounds}");
+     }
+     if(Glass.IsBright(Bounds,!dark)==bright)throw new Exception("Expected contrasting destination");
+     OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,mouse.X,mouse.Y,0));
+     CheckReleased();
+     if(scene?.Bright!=!bright||labels[file].Image==label)throw new Exception("Stale text after release");
+    }
+    Console.WriteLine($"PASS locked title and file ink across contrast changes, release refresh, liquid={liquid} GPU={gpu} details={details}");
+   }
    foreach(var other in Screen.AllScreens.Where(s=>s.DeviceName!=screen.DeviceName)){
     StartMove();
+    bool? initialBright=scene?.Bright;
     foreach(var next in new[]{other,screen}){
      int expected=Dpi.For(next);
      var p=new Point(next.WorkingArea.Left+300,next.WorkingArea.Top+130);
      MoveBox(p);Application.DoEvents();
      MoveBox(new(p.X+20,p.Y+20));
-     if(dragSurface==null||uiDpi!=expected||DeviceDpi!=expected||scene?.Bounds!=Bounds||
+     if(dragSurface==null||uiDpi!=expected||DeviceDpi!=expected||scene?.Bounds!=Bounds||scene?.Bright!=initialBright||
         !next.WorkingArea.Contains(Bounds))throw new Exception($"Cross-monitor drag failed {Bounds} {uiDpi}/{expected}");
      Console.WriteLine($"PASS drag to {expected} DPI {Bounds}");
     }

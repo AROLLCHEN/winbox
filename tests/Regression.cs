@@ -19,6 +19,7 @@ static class Regression {
    using var watcher=new DirectoryMonitor(Program.Scan);Set("monitor",watcher);
    if(args.FirstOrDefault()=="--gpu")GpuRegression.Run(settings);
    else if(args.FirstOrDefault()=="--drag")w.VerifyDrag(settings);
+   else if(args.FirstOrDefault()=="--motion")w.MeasureMotion(settings,sample);
    else w.Verify(sample,args.FirstOrDefault(),settings);
    w.Close();
   }finally{GlassGpu.Reset();Directory.Delete(root,true);}

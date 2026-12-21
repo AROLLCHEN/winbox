@@ -31,30 +31,39 @@ static class Snap {
   if(edge.HasFlag(Edge.Bottom))bottom=Math.Clamp(Adjust(bottom+dy,area.Bottom,false,false),t+minH,Math.Max(t+minH,area.Bottom));
   return Rectangle.FromLTRB(l,t,right,bottom);
  }
- public static Rectangle Align(Rectangle r,Rectangle area,IEnumerable<Rectangle> neighbors,bool resize,int dpi=96){
-  int gap=Dpi.Px(12,dpi),threshold=Dpi.Px(10,dpi);
-  int dx=threshold+1,dy=threshold+1;
-  static void Pick(ref int best,int delta){
-   if(Math.Abs(delta)<Math.Abs(best))best=delta;
+ // Ease into each guide and taper to zero at the midpoint between competing
+ // guides. A one-pixel pointer step can then move the box by at most two.
+ struct Guides(int range,int strength){
+  int before=range*2,after=range*2;
+  void Pick(int delta){
+   if(delta<=0)before=Math.Min(before,-delta);
+   if(delta>=0)after=Math.Min(after,delta);
   }
-  void Axis(ref int shift,int start,int end,int low,int high,bool desktop){
-   if(!resize){
-    Pick(ref shift,low-start);
-    Pick(ref shift,(low+high-start-end)/2);
-    if(!desktop)Pick(ref shift,high+gap-start);
-   }
-   Pick(ref shift,high-end);
-   if(!desktop)Pick(ref shift,low-gap-end);
+  public void Add(int start,int length,int low,int high,int gap=0){
+   Pick(low-start);
+   Pick(low+(high-low-length)/2-start);
+   Pick(high-length-start);
+   if(gap==0)return;
+   Pick(high+gap-start);
+   Pick(low-gap-length-start);
   }
-  Axis(ref dx,r.Left,r.Right,area.Left,area.Right,true);
-  Axis(ref dy,r.Top,r.Bottom,area.Top,area.Bottom,true);
+  public readonly int Shift(){
+   int d=Math.Min(before,after);
+   if(d>=range)return 0;
+   int pull=Math.Min(Math.Min(d,strength),Math.Min(range-d,Math.Abs(before-after)/2));
+   return before<after?-pull:pull;
+  }
+ }
+ public static Rectangle Align(Rectangle r,Rectangle area,ReadOnlySpan<Rectangle> neighbors,int dpi=96){
+  int gap=Dpi.Px(12,dpi);
+  var x=new Guides(Dpi.Px(10,dpi),Dpi.Px(3,dpi));
+  var y=x;
+  x.Add(r.Left,r.Width,area.Left,area.Right);
+  y.Add(r.Top,r.Height,area.Top,area.Bottom);
   foreach(var n in neighbors){
-   Axis(ref dx,r.Left,r.Right,n.Left,n.Right,false);
-   Axis(ref dy,r.Top,r.Bottom,n.Top,n.Bottom,false);
+   x.Add(r.Left,r.Width,n.Left,n.Right,gap);
+   y.Add(r.Top,r.Height,n.Top,n.Bottom,gap);
   }
-  if(Math.Abs(dx)>threshold)dx=0;
-  if(Math.Abs(dy)>threshold)dy=0;
-  if(resize)return new(r.X,r.Y,r.Width+dx,r.Height+dy);
-  r.Offset(dx,dy);return r;
+  r.Offset(x.Shift(),y.Shift());return r;
  }
 }

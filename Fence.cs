@@ -97,11 +97,14 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  bool lifting;
  void Lift(){
   lifting=true;front=this;useNormalMove=false;
+  if(mode==1)dragBright=scene?.Bright??Glass.IsBright(Bounds,!dark);
   SetWindowPos(Handle,-1,0,0,0,0,0x213);
  }
  void ReleaseLift(){
   if(!lifting)return;
-  if(dragSurface!=null){
+  if(mode==1){
+   FinishMotion();
+   dragBright=null;
    EndPresentation();
    Invalidate();Update();
   }
@@ -152,6 +155,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  protected override void WndProc(ref Message m){
   base.WndProc(ref m);
   if(m.Msg==0x7e&&IsHandleCreated&&!IsDisposed){
+   dragScreen=null;
    BeginInvoke(()=>{
     if(IsDisposed)return;
     CompactMenu.Dismiss();menu.Close();
@@ -172,7 +176,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  void Place(Screen? destination=null){
   var screen=destination??Screen.FromRectangle(new Rectangle(b.X,b.Y,b.W,b.H));
   var a=screen.WorkingArea;
-  int dpi=Dpi.For(screen);
+  int dpi=destination==null?Dpi.For(screen):b.Dpi;
   ScaleBox(b,dpi);ApplyDpi(dpi);
   b.W=Math.Clamp(b.W,Math.Min(Px(260),a.Width),a.Width);
   b.H=Math.Clamp(b.H,Math.Min(Px(152),a.Height),a.Height);
@@ -239,6 +243,9 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  void DrawBox(Graphics g,Rectangle clip,bool bright,Rectangle target){
   g.SmoothingMode=SmoothingMode.AntiAlias;
   lens.Paint(g,target,Px(b.Radius));
+  DrawContent(g,clip,bright);
+ }
+ void DrawContent(Graphics g,Rectangle clip,bool bright){
   Color ink=bright?Color.FromArgb(12,20,32):Color.White;
   Color wash=Color.FromArgb(bright?20:32,ink);
   using var edge=new Pen(Color.FromArgb(over?230:84,Color.White),Px(over?3:1));
@@ -352,12 +359,13 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   if(collapse&&pressed>=0&&pressed==Hit(e.Location))SelectItem(pressed,Keys.None);
   collapse=false;
   if(mode==4){marquee=Rectangle.Empty;Invalidate();}
+  if(mode==1&&hasMotion)pendingCursor=PointToScreen(e.Location);
   if(mode is 1 or 2){ReleaseLift();Program.Save();}
   mode=0;pressed=-1;
  }
  protected override void OnMouseMove(MouseEventArgs e){
   if(mode==1&&lifting&&e.Button==MouseButtons.Left){
-   MoveBox(Cursor.Position);
+   QueueMotion(Cursor.Position);
    return;
   }
   var previous=mouse;

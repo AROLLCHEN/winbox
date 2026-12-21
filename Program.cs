@@ -89,10 +89,14 @@ static class Program {
   var neighbors=windows.Where(w=>w!=current&&w.Visible&&screen.Bounds.IntersectsWith(w.Bounds)).Select(w=>w.Bounds).ToArray();
   return Snap.Resize(initial,edge,dx,dy,screen.WorkingArea,neighbors,config.SnapEnabled&&!Control.ModifierKeys.HasFlag(Keys.Alt),current.DeviceDpi);
  }
- public static Rectangle Align(Fence current,Rectangle bounds,bool resize){
+ public static Rectangle Align(Fence current,Rectangle bounds,Screen screen,int dpi){
   if(!config.SnapEnabled||Control.ModifierKeys.HasFlag(Keys.Alt))return bounds;
-  var screen=Screen.FromRectangle(bounds);
-  return Snap.Align(bounds,screen.WorkingArea,windows.Where(w=>w!=current&&w.Visible&&Screen.FromRectangle(w.Bounds).DeviceName==screen.DeviceName).Select(w=>w.Bounds),resize,current.DeviceDpi);
+  Span<Rectangle> neighbors=windows.Count<=64?stackalloc Rectangle[windows.Count]:new Rectangle[windows.Count];
+  int count=0;
+  foreach(var w in windows){
+   if(w!=current&&w.Visible&&screen.Bounds.IntersectsWith(w.Bounds))neighbors[count++]=w.Bounds;
+  }
+  return Snap.Align(bounds,screen.WorkingArea,neighbors[..count],dpi);
  }
  public static void Save(){
  try{Directory.CreateDirectory(Path.GetDirectoryName(file)!);File.WriteAllText(file+".tmp",JsonSerializer.Serialize(config));File.Move(file+".tmp",file,true);}

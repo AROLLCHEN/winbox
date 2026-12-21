@@ -1,49 +1,70 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 namespace WinBox;
 
 sealed class LiquidGlass:IDisposable {
  Bitmap? layer;
+ bool layerValid;
  (Rectangle Bounds,int Radius,int Version,int Transparency,Palette Style,bool Liquid,bool Gpu) key;
  internal bool UsedGpu{get;private set;}
- int[] pixels=[],tint=[];
+ int[] tint=[];
  public void Dispose(){layer?.Dispose();}
  public void Paint(Graphics g,Rectangle bounds,int radius){
-  var next=(bounds,radius,Glass.Version,Program.Transparency,Program.Current,Program.Liquid,Program.UseGpu);
-  if(layer==null||key!=next){
-   bool resize=layer?.Size!=bounds.Size;
-   if(resize){
-    layer?.Dispose();layer=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format32bppPArgb);
-    pixels=[];
-   }
-   int alpha=(int)Math.Round(255*(100-Program.Transparency)/100d);
-   if(resize||key.Transparency!=Program.Transparency||key.Style!=Program.Current)
-    BuildTint(layer!,alpha);
-   UsedGpu=Program.UseGpu&&GlassGpu.TryRender(layer!,bounds,radius,alpha,tint);
-   if(UsedGpu){pixels=[];bevel=[];edge=[];}
-   else PaintCpu(layer!,bounds,radius,alpha,resize);
-   key=next;
+  if(layer?.Size!=bounds.Size){
+   layer?.Dispose();layer=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format32bppPArgb);
+   layerValid=false;
   }
+  RenderBackground(layer,bounds,radius);
   var state=g.Save();
   g.CompositingMode=CompositingMode.SourceCopy;
-  g.DrawImageUnscaled(layer!,0,0);
+  g.DrawImageUnscaled(layer,0,0);
   g.Restore(state);
  }
- void PaintCpu(Bitmap image,Rectangle bounds,int radius,int alpha,bool resize){
-  using(var canvas=Graphics.FromImage(image))Glass.PaintWallpaper(canvas,bounds);
-  if(!Program.Liquid){bevel=[];edge=[];if(alpha==0)return;}
-  if(pixels.Length==0)pixels=new int[bounds.Width*bounds.Height];
+ public void RenderBackground(Bitmap image,Rectangle bounds,int radius){
+  var next=(bounds,radius,Glass.Version,Program.Transparency,Program.Current,Program.Liquid,Program.UseGpu);
+  if(image==layer&&layerValid&&key==next)return;
+  layerValid=false;
+  bool resize=key.Bounds.Size!=bounds.Size;
+  int alpha=(int)Math.Round(255*(100-Program.Transparency)/100d);
+  if(resize||key.Transparency!=Program.Transparency||key.Style!=Program.Current)BuildTint(image,alpha);
+  UsedGpu=Program.UseGpu&&GlassGpu.TryRender(image,bounds,radius,alpha,tint);
+  if(UsedGpu){bevel=[];edge=[];}
+  else PaintCpu(image,bounds,radius,alpha,resize);
+  key=next;
+  layerValid=image==layer;
+ }
+ unsafe void PaintCpu(Bitmap image,Rectangle bounds,int radius,int alpha,bool resize){
+  bool direct=Glass.FindWallpaper(bounds,out var wall,out var origin);
+  if(!direct){
+   using var canvas=Graphics.FromImage(image);
+   Glass.PaintWallpaper(canvas,bounds);
+  }
   var data=image.LockBits(new(Point.Empty,bounds.Size),ImageLockMode.ReadWrite,PixelFormat.Format32bppPArgb);
   try{
-   Marshal.Copy(data.Scan0,pixels,0,pixels.Length);
-   if(alpha>0)Blend(pixels,tint,255-alpha);
+   // The layer and the drag DIB are both tightly packed top-down 32-bit images.
+   if(data.Stride!=bounds.Width*4)throw new InvalidOperationException("Unexpected glass stride");
+   var pixels=new Span<int>((void*)data.Scan0,bounds.Width*bounds.Height);
+   if(direct){
+    // Read the visible rows directly. The cached wallpaper has a wider stride.
+    var source=wall.LockBits(new(origin,bounds.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
+    try{
+     for(int y=0;y<bounds.Height;y++){
+      int offset=y*bounds.Width;
+      var row=new ReadOnlySpan<int>((byte*)source.Scan0+y*source.Stride,bounds.Width);
+      var output=pixels.Slice(offset,bounds.Width);
+      if(alpha==0)row.CopyTo(output);
+      else Blend(output,row,tint.AsSpan(offset,bounds.Width),255-alpha);
+     }
+    }finally{wall.UnlockBits(source);}
+   }else if(alpha>0)Blend(pixels,pixels,tint,255-alpha);
    if(Program.Liquid){
     if(resize||bevel.Length==0||key.Radius!=radius)BuildBevel(bounds.Width,bounds.Height,radius);
-    Refract(bounds.Width);
-   }
-   Marshal.Copy(pixels,0,data.Scan0,pixels.Length);
+    Refract(pixels,bounds.Width);
+   }else{bevel=[];edge=[];}
   }finally{image.UnlockBits(data);}
  }
  // Tint is anchored to the window. Moving it only changes the wallpaper beneath.
@@ -63,8 +84,11 @@ sealed class LiquidGlass:IDisposable {
   finally{image.UnlockBits(data);}
  }
  // Premultiplied channels: tint + round(wallpaper * weight / 255).
- static void Blend(Span<int> image,ReadOnlySpan<int> overlay,int weight){
+ // This runs once per row. Avoid the slow tier-0 loop on the first drag.
+ [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+ static void Blend(Span<int> image,ReadOnlySpan<int> wallpaper,ReadOnlySpan<int> overlay,int weight){
   var dst=MemoryMarshal.AsBytes(image);
+  var bg=MemoryMarshal.AsBytes(wallpaper);
   var src=MemoryMarshal.AsBytes(overlay);
   var factor=new Vector<ushort>((ushort)weight);
   var half=new Vector<ushort>(128);
@@ -74,10 +98,10 @@ sealed class LiquidGlass:IDisposable {
   }
   int i=0;
   for(;i<=dst.Length-Vector<byte>.Count;i+=Vector<byte>.Count){
-   Vector.Widen(new Vector<byte>(dst[i..]),out var lo,out var hi);
+   Vector.Widen(new Vector<byte>(bg[i..]),out var lo,out var hi);
    (Vector.Narrow(Scale(lo),Scale(hi))+new Vector<byte>(src[i..])).CopyTo(dst[i..]);
   }
-  for(;i<dst.Length;i++)dst[i]=(byte)(src[i]+(dst[i]*weight+127)/255);
+  for(;i<dst.Length;i++)dst[i]=(byte)(src[i]+(bg[i]*weight+127)/255);
  }
  readonly record struct Sample(int Dest,int Index,float Fx,float Fy,float Gain,float Shine);
  Sample[] bevel=[];
@@ -109,21 +133,32 @@ sealed class LiquidGlass:IDisposable {
      float shine=rim*(.24f+.62f*Math.Abs(light))+.16f*t*t*Math.Max(light,0);
      float shade=(.08f+.12f*Math.Max(0,-light))*t*t*(1-rim);
      float gain=(1-shade)*(1-shine);
-     samples.Add(new(y*w+x,index,fx,fy,gain,shine));
+     samples.Add(new(y*w+x,index,fx,fy,gain,255*shine+.5f));
     }
    }
    bevel=samples.ToArray();edge=new int[bevel.Length];
  }
- void Refract(int w){
+ [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+ void Refract(Span<int> pixels,int w){
+  // Interpolate the four channels together. Most straight edges need only
+  // two source pixels. Only the corners require the full bilinear sample.
+  static Vector128<float> ColorAt(int pixel){
+   var bytes=Vector128.CreateScalar(pixel).AsByte();
+   return Vector128.ConvertToSingle(Vector128.WidenLower(Vector128.WidenLower(bytes)).AsInt32());
+  }
   // Compute all outputs before writing any source pixels, including at corners.
   for(int i=0;i<bevel.Length;i++){
    var s=bevel[i];int index=s.Index;
-   int Channel(int shift){
-    float a=(pixels[index]>>shift&255)*(1-s.Fx)+(pixels[index+1]>>shift&255)*s.Fx;
-    float b=(pixels[index+w]>>shift&255)*(1-s.Fx)+(pixels[index+w+1]>>shift&255)*s.Fx;
-    return (int)Math.Clamp((a*(1-s.Fy)+b*s.Fy)*s.Gain+255*s.Shine+.5f,0,255);
+   var color=ColorAt(pixels[index]);
+   if(s.Fx!=0)color+=(ColorAt(pixels[index+1])-color)*s.Fx;
+   if(s.Fy!=0){
+    var row=ColorAt(pixels[index+w]);
+    if(s.Fx!=0)row+=(ColorAt(pixels[index+w+1])-row)*s.Fx;
+    color+=(row-color)*s.Fy;
    }
-   edge[i]=(-1<<24)|(Channel(16)<<16)|(Channel(8)<<8)|Channel(0);
+   var channels=Vector128.ConvertToInt32(Vector128.Min(color*s.Gain+Vector128.Create(s.Shine),Vector128.Create(255f)));
+   var shorts=Vector128.Narrow(channels,default);
+   edge[i]=(-1<<24)|Vector128.Narrow(shorts,default).AsInt32().ToScalar();
   }
   for(int i=0;i<bevel.Length;i++)pixels[bevel[i].Dest]=edge[i];
  }

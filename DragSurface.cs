@@ -1,4 +1,5 @@
 using System.Drawing.Imaging;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace WinBox;
@@ -7,15 +8,17 @@ partial class Fence {
  const int ExStyle=-20,Layered=0x80000;
  [DllImport("user32")] static extern int SetWindowLongW(nint hwnd,int index,int value);
  DragSurface? dragSurface;
+ bool? dragBright;
  bool useNormalMove;
 
  void MoveBox(Point cursor){
-  var screen=Screen.FromPoint(cursor);
+  if(dragScreen==null||!dragScreen.Bounds.Contains(cursor))dragScreen=Screen.FromPoint(cursor);
+  var screen=dragScreen;
   int dpi=Dpi.For(screen);
   ScaleBox(b,dpi);
   var target=new Rectangle(cursor.X-(int)Math.Round((start.X-initial.X)*(double)dpi/dragDpi),
    cursor.Y-(int)Math.Round((start.Y-initial.Y)*(double)dpi/dragDpi),b.W,b.Closed?Dpi.Px(52,dpi):b.H);
-  target=Program.Align(this,target,false);
+  target=Program.Align(this,target,screen,dpi);
   b.X=target.X;b.Y=target.Y;
   Place(screen);
  }
@@ -50,6 +53,7 @@ partial class Fence {
   surface.Dispose();
  }
  protected override void OnHandleDestroyed(EventArgs e){
+  CancelMotion();
   dragSurface?.Dispose();dragSurface=null;scene=null;
   base.OnHandleDestroyed(e);
  }
@@ -73,10 +77,36 @@ sealed class DragSurface:IDisposable {
  [DllImport("gdi32")] static extern bool DeleteObject(nint obj);
  [DllImport("gdi32")] static extern bool DeleteDC(nint dc);
  [DllImport("user32")] static extern bool UpdateLayeredWindow(nint hwnd,nint screen,in Point dest,in Size size,nint dc,in Point source,uint key,nint blend,uint flags);
- readonly nint dc,bitmap,previous;
+ readonly nint dc,bitmap,previous,bits;
  public Bitmap Image{get;}
- DragSurface(nint dc,nint bitmap,nint previous,Bitmap image){
-  this.dc=dc;this.bitmap=bitmap;this.previous=previous;Image=image;
+ readonly record struct Pixel(int Index,uint Color);
+ readonly List<Pixel> content=[];
+ DragSurface(nint dc,nint bitmap,nint previous,nint bits,Bitmap image){
+  this.dc=dc;this.bitmap=bitmap;this.previous=previous;this.bits=bits;Image=image;
+ }
+ // After GDI+ has finished drawing into the DIB, retain just the pixels
+ // occupied by text, icons and controls. The rest is bare wallpaper.
+ unsafe Span<uint> Pixels=>new((void*)bits,Image.Width*Image.Height);
+ public void CacheContent(){
+  content.Clear();
+  var pixels=Pixels;
+  for(int i=0;i<pixels.Length;i++){
+   if(pixels[i]!=0)content.Add(new(i,pixels[i]));
+  }
+ }
+ [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+ public void Composite(){
+  // Premultiplied source over opaque glass, two channels per multiply.
+  static uint Scale(uint pair,uint weight){
+   const uint mask=0x00ff00ff;
+   uint v=(pair&mask)*weight+0x00800080;
+   return ((v+((v>>8)&mask))>>8)&mask;
+  }
+  var pixels=Pixels;
+  foreach(var p in CollectionsMarshal.AsSpan(content)){
+   uint bg=pixels[p.Index],weight=255-(p.Color>>24);
+   pixels[p.Index]=p.Color+Scale(bg,weight)+(Scale(bg>>8,weight)<<8);
+  }
  }
  public static DragSurface? Create(Size size){
   var header=new Header{Size=(uint)Marshal.SizeOf<Header>(),Width=size.Width,Height=-size.Height,Planes=1,Bits=32};
@@ -87,7 +117,7 @@ sealed class DragSurface:IDisposable {
   if(previous!=0&&previous!=-1){
    try{
     var image=new Bitmap(size.Width,size.Height,size.Width*4,PixelFormat.Format32bppPArgb,bits);
-    return new(dc,bitmap,previous,image);
+    return new(dc,bitmap,previous,bits,image);
    }catch(Exception ex) when(ex is ArgumentException or OutOfMemoryException){
     SelectObject(dc,previous);
    }
