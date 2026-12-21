@@ -129,7 +129,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   }
  }
  public void Fill(List<string> next){
-  if(paths.SequenceEqual(next))return;
+  if(paths.SequenceEqual(next)||editor!=null&&!finishing)return;
   foreach(var icon in icons)icon.Dispose();icons.Clear();paths=next;selected.IntersectWith(paths);pressed=-1;
   foreach(var p in next){
    SHGetFileInfo(p,0,out var info,(uint)Marshal.SizeOf<Info>(),0x100);
@@ -181,7 +181,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    g.DrawIcon(icons[i],new Rectangle(r.X+(Cell-32)/2,y,32,32));
    string name=Path.GetFileName(paths[i]);
    if(name.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".url",StringComparison.OrdinalIgnoreCase))name=Path.GetFileNameWithoutExtension(name);
-   LabelText(g,name,Font,new(r.X+3,y+37,Cell-6,21),ink);
+   if(editingPath!=paths[i])LabelText(g,name,Font,new(r.X+3,y+37,Cell-6,21),ink);
   }
   if(mode==4&&!marquee.IsEmpty){
    using var fill=new SolidBrush(Color.FromArgb(45,0,120,215));
@@ -195,10 +195,11 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   for(int d=5;d<=10;d+=5)g.DrawLine(pen,Width-10-d,Height-10,Width-10,Height-10-d);
  }
  void Fold(){b.Closed=!b.Closed;Place();Program.Save();}
- protected override void OnMouseWheel(MouseEventArgs e){scroll=Math.Clamp(scroll-Math.Sign(e.Delta),0,Max);Invalidate();}
+ protected override void OnMouseWheel(MouseEventArgs e){if(editor!=null)return;scroll=Math.Clamp(scroll-Math.Sign(e.Delta),0,Max);Invalidate();}
  protected override void OnMouseLeave(EventArgs e){mouse=new(-1,-1);tip.SetToolTip(this,null);Invalidate();}
  protected override void OnMouseDown(MouseEventArgs e){
 
+  if(editor!=null){FinishRename(true);if(editor!=null)return;}
   if(e.Button!=MouseButtons.Left)return;
   Focus();start=Cursor.Position;initial=Bounds;pressed=Hit(e.Location);
   if(e.Y<Header){
@@ -243,6 +244,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   if(old!=index)tip.SetToolTip(this,index<0?null:Path.GetFileName(paths[index]));
   Cursor=e.Y<Header?(e.X>Width-86?Cursors.Hand:Cursors.SizeAll):e.X>Width-24&&e.Y>Height-24?Cursors.SizeNWSE:index>=0?Cursors.Hand:Cursors.Default;
   Invalidate();
+
   if(e.Button!=MouseButtons.Left)return;
   int dx=Cursor.Position.X-start.X,dy=Cursor.Position.Y-start.Y;
   if(mode is 1 or 2){

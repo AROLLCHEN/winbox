@@ -66,6 +66,10 @@ partial class Fence {
   else new ShellMenu().Show(this,items,pos);
  }
  protected override bool ProcessCmdKey(ref Message msg,Keys key){
+  if(editor!=null){
+   if(key is Keys.Enter or Keys.Escape){FinishRename(key==Keys.Enter);return true;}
+   return base.ProcessCmdKey(ref msg,key);
+  }
   if(CompactMenu.IsActive){
    if(key==Keys.Escape){CompactMenu.Dismiss();return true;}
    return base.ProcessCmdKey(ref msg,key);
@@ -96,11 +100,70 @@ partial class Fence {
   }catch(Exception ex){MessageBox.Show(ex.Message,"WinBox");}
   return true;
  }
+ TextBox? editor;
+ string? editingPath;
+ bool finishing;
  internal void RenameItem(string path){
-  string old=Path.GetFileName(path);
-  string name=Microsoft.VisualBasic.Interaction.InputBox("输入新名称","重命名",old);
-  if(name==old||!Valid(name))return;
-  ApplyName(path,name);
+  int i=paths.IndexOf(path);
+  if(i<0||editor!=null||b.Closed)return;
+  SelectItem(i,Keys.None);
+  var cell=Tile(i);
+  string filename=Path.GetFileName(path);
+  bool folder=Directory.Exists(path);
+  string ext=folder?"":Path.GetExtension(filename);
+  bool shortcut=ext.Equals(".lnk",StringComparison.OrdinalIgnoreCase)||ext.Equals(".url",StringComparison.OrdinalIgnoreCase);
+  string text=shortcut?Path.GetFileNameWithoutExtension(filename):filename;
+  int length=folder||shortcut?text.Length:text.Length-ext.Length;
+  editingPath=path;
+  var edit=new TextBox{Text=text,Font=Font,BorderStyle=BorderStyle.FixedSingle,TextAlign=HorizontalAlignment.Center,
+   MaxLength=255,AccessibleName="重命名",ShortcutsEnabled=true};
+  editor=edit;
+  void Position(){
+   int width=Math.Clamp(TextRenderer.MeasureText(edit.Text+"  ",Font).Width+14,Cell-6,Width-12);
+   edit.Width=width;
+   edit.Left=Math.Clamp(cell.Left+(cell.Width-width)/2,6,Width-width-6);
+   edit.Top=Math.Min(Height-edit.Height-4,cell.Top+(Step-58)/2+36);
+  }
+  edit.KeyDown+=(_,e)=>{
+   if(e.KeyCode is Keys.Enter or Keys.Escape){
+    e.SuppressKeyPress=true;FinishRename(e.KeyCode==Keys.Enter);
+   }
+  };
+  edit.TextChanged+=(_,_)=>Position();
+  edit.LostFocus+=(_,_)=>{if(editor==edit&&!finishing&&!Disposing)FinishRename(true);};
+  Controls.Add(edit);Position();edit.BringToFront();
+  Activate();edit.Focus();edit.Select(0,length>0?length:text.Length);
+  Invalidate();
+ }
+ void FinishRename(bool save){
+  if(finishing||editor==null||editingPath==null)return;
+  finishing=true;
+  var edit=editor;var path=editingPath;
+  try{
+   if(save){
+    string name=edit.Text;
+    string old=Path.GetFileName(path);
+    string ext=Directory.Exists(path)?"":Path.GetExtension(old);
+    if(ext.Equals(".lnk",StringComparison.OrdinalIgnoreCase)||ext.Equals(".url",StringComparison.OrdinalIgnoreCase)){
+     if(!Valid(name))throw new IOException("请输入有效名称。");
+     name+=ext;
+    }
+    if(name!=old){
+     if(!Valid(name))throw new IOException("名称不能为空或包含无效字符，也不能以句点或空格结尾。");
+     if(!Directory.Exists(path)&&!string.Equals(ext,Path.GetExtension(name),StringComparison.OrdinalIgnoreCase)
+       &&MessageBox.Show(this,"更改扩展名可能导致文件无法使用。确定更改吗？","重命名",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
+      edit.Focus();return;
+     }
+     ApplyName(path,name);
+     selected.Clear();selected.Add(Path.Combine(Path.GetDirectoryName(path)!,name));
+    }
+   }
+   editingPath=null;editor=null;
+   Controls.Remove(edit);edit.Dispose();Invalidate();
+  }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){
+   MessageBox.Show(this,ex.Message,"无法重命名",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+   edit.Focus();edit.SelectAll();
+  }finally{finishing=false;}
  }
  void ApplyName(string path,string name){
   string target=Path.Combine(Path.GetDirectoryName(path)!,name);
