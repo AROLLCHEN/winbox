@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 namespace WinBox;
 class Layout {
+ public int Category{get;set;}=-1;
  public int Radius{get;set;}=18;
  public string? Folder{get;set;}
  public string Name {get;set;}="";
@@ -10,6 +11,7 @@ class Layout {
  public bool Closed{get;set;}
 }
 class Settings {
+ public bool CategoriesAssigned{get;set;}
  public bool Dark {get;set;}
  public string? Style {get;set;}
  public int Blur {get;set;}=50;
@@ -42,10 +44,11 @@ static class Program {
  Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
  ApplicationConfiguration.Initialize();
  if(File.Exists(file))try{config=JsonSerializer.Deserialize<Settings>(File.ReadAllText(file))??new();}catch{MessageBox.Show("无法读取桌面布局，请检查 "+file);return;}
- if(config.Boxes.Count==0){
+ if(!File.Exists(file)){
  int h=Math.Min(300,(area.Height-64)/3);
  foreach(var n in new[]{"文件夹","应用与快捷方式","桌面文件"})config.Boxes.Add(new(){Name=n,X=area.Right-496,Y=area.Top+16+config.Boxes.Count*(h+12),H=h});
  }
+ AssignCategories();
  tray.Icon=SystemIcons.Application;tray.Text="WinBox 桌面分区";tray.ContextMenuStrip=Menu();tray.Visible=true;
  try{
  Glass.Refresh();
@@ -57,6 +60,11 @@ static class Program {
  using var timer=new System.Windows.Forms.Timer{Interval=2000};
  timer.Tick+=(_,_)=>{Glass.Refresh();Scan();};timer.Start();Application.Run();
  }finally{DesktopIcons.Restore();tray.Dispose();}
+ }
+ static void AssignCategories(){
+  if(config.CategoriesAssigned)return;
+  for(int i=0;i<Math.Min(3,config.Boxes.Count);i++)config.Boxes[i].Category=i;
+  config.CategoriesAssigned=true;
  }
  static void ShowBox(Layout b){
  var w=new Fence(b);windows.Add(w);w.Theme(Dark);w.Show();w.Attach();
@@ -133,7 +141,7 @@ static class Program {
  if(n.Length==0)return;
  var b=new Layout{Name=n,X=area.Right-990,Y=area.Top+30+config.Boxes.Count*20};
  config.Boxes.Add(b);ShowBox(b);Save();});
- if(box!=null&&config.Boxes.IndexOf(box)>=3)m.Items.Add("删除盒子",null,(_,_)=>{
+ if(box!=null)m.Items.Add("删除盒子",null,(_,_)=>{
   if(MessageBox.Show($"删除「{box.Name}」？桌面项目将恢复自动分类，磁盘上的文件和文件夹会保留。","删除盒子",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK)
    RemoveBox(box);
  });
@@ -158,13 +166,16 @@ static class Program {
  Save();Scan();}
  static void RemoveBox(Layout box){
   int index=config.Boxes.IndexOf(box);
-  if(index<3)return;
+  if(index<0)return;
   foreach(var pair in config.Pins.ToArray()){
    if(pair.Value==index)config.Pins.Remove(pair.Key);
    else if(pair.Value>index)config.Pins[pair.Key]--;
   }
   var window=windows[index];
   windows.RemoveAt(index);config.Boxes.RemoveAt(index);
+  if(config.HideIcons&&config.Boxes.All(b=>b.Folder!=null)){
+   DesktopIcons.Restore();config.HideIcons=false;
+  }
   Save();Scan();window.BeginInvoke(window.Close);
  }
  static void Map(Layout box,string? path){
@@ -177,8 +188,10 @@ static class Program {
  var groups=new List<string>[windows.Count];for(int i=0;i<groups.Length;i++)groups[i]=[];
  foreach(var f in new DirectoryInfo(desktop).EnumerateFileSystemInfos().OrderBy(f=>f.Name)){
  if((f.Attributes&(FileAttributes.Hidden|FileAttributes.System))!=0||f.Name.StartsWith("~$"))continue;
- int k=config.Pins.TryGetValue(f.FullName,out var pin)?pin:f is DirectoryInfo?0:f.Extension.ToLowerInvariant() is ".lnk" or ".url" or ".exe"?1:2;
- groups[k].Add(f.FullName);}
+ int category=f is DirectoryInfo?0:f.Extension.ToLowerInvariant() is ".lnk" or ".url" or ".exe"?1:2;
+ int k=config.Pins.TryGetValue(f.FullName,out var pin)?pin:config.Boxes.FindIndex(b=>b.Category==category);
+ if(k<0||k>=groups.Length)k=config.Boxes.FindIndex(b=>b.Folder==null);
+ if(k>=0)groups[k].Add(f.FullName);}
  for(int i=0;i<windows.Count;i++){
   if(config.Boxes[i].Folder is string folder)windows[i].RefreshFolder(folder);
   else windows[i].Fill(groups[i]);
