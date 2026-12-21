@@ -83,21 +83,26 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  [DllImport("user32")] static extern nint GetForegroundWindow();
  [DllImport("user32")] static extern nint GetShellWindow();
  [DllImport("user32")] static extern bool ShowWindow(nint h,int command);
- static bool desktopActive;
  static bool reorder=true;
- static nint previousForeground;
+ static nint previousForeground,previousShell,previousNeighbor;
  [DllImport("user32")]static extern int GetWindowLongW(nint h,int index);
  [DllImport("user32")]static extern nint GetWindow(nint h,int command);
- [DllImport("user32")]static extern bool IsWindowVisible(nint h);
  [DllImport("user32")]static extern bool IsIconic(nint h);
+ [DllImport("user32")]static extern nint BeginDeferWindowPos(int count);
+ [DllImport("user32")]static extern nint DeferWindowPos(nint batch,nint window,nint after,int x,int y,int w,int height,uint flags);
+ [DllImport("user32")]static extern bool EndDeferWindowPos(nint batch);
  protected override void OnActivated(EventArgs e){
   base.OnActivated(e);front=this;reorder=true;
  }
  static Fence? front;
- bool lifting;
+ bool lifting,raised;
  void Lift(){
   lifting=true;front=this;useNormalMove=false;
   if(mode==1)dragBright=scene?.Bright??Glass.IsBright(Bounds,!dark);
+ }
+ void RaiseForDrag(){
+  if(raised)return;
+  raised=true;
   SetWindowPos(Handle,-1,0,0,0,0,0x213);
  }
  void ReleaseLift(){
@@ -108,8 +113,8 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    EndPresentation();
    Invalidate();Update();
   }
-  lifting=false;reorder=true;
-  if(!desktopActive)SetWindowPos(Handle,-2,0,0,0,0,0x213);
+  lifting=raised=false;reorder=true;
+  Program.RefreshOrder();
  }
  protected override void OnMouseCaptureChanged(EventArgs e){
   base.OnMouseCaptureChanged(e);
@@ -117,42 +122,46 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    ReleaseLift();mode=0;Program.Save();
   }
  }
- public static void CheckDesktop(List<Fence> boxes){
-  var fg=GetForegroundWindow();
-  if(fg==0)return;
-  var shell=GetShellWindow();
-  bool active=fg==shell||(desktopActive&&boxes.Any(w=>w.Handle==fg));
-  // Show Desktop raises Progman above ordinary windows. Recheck after the shell animation.
-  if(active&&fg!=shell&&(fg!=previousForeground||reorder)){
-   bool underneath=false;
-   for(var h=GetWindow(shell,2);h!=0;h=GetWindow(h,2)){
-    if(IsWindowVisible(h)&&!IsIconic(h)&&!boxes.Any(w=>w.Handle==h)){underneath=true;break;}
-   }
-   active=underneath;
+ public static void CheckDesktop(List<Fence> boxes)=>ArrangeDesktop(boxes,GetShellWindow(),GetForegroundWindow());
+ static void ArrangeDesktop(List<Fence> boxes,nint shell,nint fg){
+  const int previous=3; // GW_HWNDPREV
+  var neighbor=shell==0?0:GetWindow(shell,previous);
+  if(!reorder&&fg==previousForeground&&shell==previousShell&&neighbor==previousNeighbor)return;
+  previousForeground=fg;previousShell=shell;reorder=false;
+  bool IsBox(nint h)=>boxes.Any(w=>w.IsHandleCreated&&w.Handle==h);
+  if(fg!=0&&fg!=shell&&CompactMenu.IsActive&&!IsBox(fg)&&!CompactMenu.Owns(fg))CompactMenu.Dismiss();
+  // Follow the shell's actual Z position through Win+D. Desktop focus alone
+  // must never promote the boxes over a video overlay or an ordinary app.
+  while(neighbor!=0&&IsBox(neighbor))neighbor=GetWindow(neighbor,previous);
+  nint after=shell==0?1:neighbor;
+  if(after!=0&&after!=1&&(GetWindowLongW(after,ExStyle)&8)!=0&&(GetWindowLongW(shell,ExStyle)&8)==0)
+   after=0; // HWND_TOP stays in the ordinary window band.
+  var ordered=boxes.Where(w=>w.IsHandleCreated&&!w.raised).OrderByDescending(w=>w==front).ToArray();
+  var batch=BeginDeferWindowPos(ordered.Length);
+  foreach(var box in ordered){
+   if(IsIconic(box.Handle))ShowWindow(box.Handle,4);
+   if((GetWindowLongW(box.Handle,ExStyle)&8)!=0)SetWindowPos(box.Handle,-2,0,0,0,0,0x213);
+   if(batch==0)break;
+   batch=DeferWindowPos(batch,box.Handle,after,0,0,0,0,0x213);
+   if(shell!=0)after=box.Handle;
   }
-  bool changed=reorder||previousForeground!=fg||active!=desktopActive;
-  previousForeground=fg;desktopActive=active;reorder=false;
-  if(!active&&changed&&CompactMenu.IsActive&&!boxes.Any(w=>w.Handle==fg)&&!CompactMenu.Owns(fg))CompactMenu.Dismiss();
-  if(!changed&&!boxes.Any(w=>!w.lifting&&((GetWindowLongW(w.Handle,-20)&8)!=0)!=active))return;
-  foreach(var box in boxes.OrderBy(w=>w==front?active?1:-1:0)){
-   if(box.IsDisposed||box.lifting)continue;
-   if(active){
-    if(IsIconic(box.Handle))ShowWindow(box.Handle,4);
-    SetWindowPos(box.Handle,-1,0,0,0,0,0x213);
-   }else{
-    // HWND_BOTTOM also clears WS_EX_TOPMOST without bringing the box forward first.
-    SetWindowPos(box.Handle,1,0,0,0,0,0x213);
-   }
-  }
+  if(batch==0||!EndDeferWindowPos(batch))reorder=true;
+  previousNeighbor=shell==0?0:GetWindow(shell,previous);
   Flyout.RaiseMenus();
   CompactMenu.Raise();
  }
  public void Present(){
-  front=this;reorder=true;Activate();
-  SetWindowPos(Handle,desktopActive?-1:0,0,0,0,0,0x13);
+  front=this;reorder=true;Program.RefreshOrder();
  }
  public void Attach()=>Place();
  protected override void WndProc(ref Message m){
+  // Keep keyboard focus and selection, but suppress the automatic raise on
+  // activation. Explicit positioning uses SWP_NOACTIVATE and passes through.
+  if(m.Msg==0x46&&!raised&&m.LParam!=0){
+   int offset=2*IntPtr.Size+4*sizeof(int); // WINDOWPOS.flags
+   int flags=Marshal.ReadInt32(m.LParam,offset);
+   if((flags&0x10)==0)Marshal.WriteInt32(m.LParam,offset,flags|4);
+  }
   base.WndProc(ref m);
   if(m.Msg==0x7e&&IsHandleCreated&&!IsDisposed){
    dragScreen=null;
@@ -184,7 +193,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   var target=new Rectangle(b.X,b.Y,b.W,b.Closed?Header:b.H);
   if(mode==1&&lifting&&target.Size==ClientSize&&PresentDrag(target))return;
   EndPresentation();
-  SetWindowPos(Handle,lifting||desktopActive?-1:1,b.X,b.Y,target.Width,target.Height,0x230);
+  SetWindowPos(Handle,raised?-1:1,b.X,b.Y,target.Width,target.Height,0x230);
   if(!lifting)reorder=true;
   Invalidate();
   if(lifting)Update();
@@ -390,6 +399,8 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   Invalidate();
   int dx=Cursor.Position.X-start.X,dy=Cursor.Position.Y-start.Y;
   if(mode==2){
+   if(dx==0&&dy==0&&!raised)return;
+   RaiseForDrag();
    var r=Program.Resize(this,initial,resizing,dx,dy);
    b.W=r.Width;if(!b.Closed)b.H=r.Height;
    b.ReferenceSize=(b.W,b.H,uiDpi);

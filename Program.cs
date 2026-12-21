@@ -70,12 +70,14 @@ static class Program {
  using var changes=new DirectoryMonitor(Scan);monitor=changes;
  Scan();
  if(config.HideIcons&&!DesktopIcons.Set(true))tray.ShowBalloonTip(3000,"WinBox","无法隐藏系统桌面图标",ToolTipIcon.Warning);
+ using var order=new DesktopOrder();
  using var watch=new System.Windows.Forms.Timer{Interval=120};
- watch.Tick+=(_,_)=>Fence.CheckDesktop(windows);watch.Start();
+ watch.Tick+=(_,_)=>RefreshOrder();watch.Start();
  using var timer=new System.Windows.Forms.Timer{Interval=10000};
  timer.Tick+=(_,_)=>Glass.Refresh();timer.Start();Application.Run();
  }finally{GlassGpu.Reset();CompactMenu.Dismiss();DesktopIcons.Restore();tray.Dispose();}
  }
+ internal static void RefreshOrder()=>Fence.CheckDesktop(windows);
  static void AssignCategories(){
   if(config.CategoriesAssigned)return;
   for(int i=0;i<Math.Min(3,config.Boxes.Count);i++)config.Boxes[i].Category=i;

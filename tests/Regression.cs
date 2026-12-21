@@ -18,6 +18,7 @@ static class Regression {
    Set("windows",new List<Fence>{w});_=w.Handle;
    using var watcher=new DirectoryMonitor(Program.Scan);Set("monitor",watcher);
    if(args.FirstOrDefault()=="--gpu")GpuRegression.Run(settings);
+   else if(args.FirstOrDefault()=="--order")w.VerifyDesktopOrder();
    else if(args.FirstOrDefault()=="--drag")w.VerifyDrag(settings);
    else if(args.FirstOrDefault()=="--motion")w.MeasureMotion(settings,sample);
    else w.Verify(sample,args.FirstOrDefault(),settings);

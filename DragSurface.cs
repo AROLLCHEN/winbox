@@ -12,6 +12,8 @@ partial class Fence {
  bool useNormalMove;
 
  void MoveBox(Point cursor){
+  if(!raised&&cursor==start)return;
+  RaiseForDrag();
   if(dragScreen==null||!dragScreen.Bounds.Contains(cursor))dragScreen=Screen.FromPoint(cursor);
   var screen=dragScreen;
   int dpi=Dpi.For(screen);
