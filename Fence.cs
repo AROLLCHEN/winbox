@@ -91,6 +91,19 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  [DllImport("user32")]static extern nint BeginDeferWindowPos(int count);
  [DllImport("user32")]static extern nint DeferWindowPos(nint batch,nint window,nint after,int x,int y,int w,int height,uint flags);
  [DllImport("user32")]static extern bool EndDeferWindowPos(nint batch);
+ [DllImport("dwmapi")]static extern int DwmSetWindowAttribute(nint window,int attribute,in int value,int size);
+ const int TransitionsForcedDisabled=3,ExcludedFromPeek=12;
+ bool ConfigureDesktopEffects(){
+  int enabled=1;
+  int transitions=DwmSetWindowAttribute(Handle,TransitionsForcedDisabled,in enabled,sizeof(int));
+  int peek=DwmSetWindowAttribute(Handle,ExcludedFromPeek,in enabled,sizeof(int));
+  return transitions==0&&peek==0;
+ }
+ protected override void OnHandleCreated(EventArgs e){
+  base.OnHandleCreated(e);
+  // The desktop surface should not fade independently of the wallpaper.
+  ConfigureDesktopEffects();
+ }
  protected override void OnActivated(EventArgs e){
   base.OnActivated(e);front=this;reorder=true;
  }
@@ -130,22 +143,34 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   previousForeground=fg;previousShell=shell;reorder=false;
   bool IsBox(nint h)=>boxes.Any(w=>w.IsHandleCreated&&w.Handle==h);
   if(fg!=0&&fg!=shell&&CompactMenu.IsActive&&!IsBox(fg)&&!CompactMenu.Owns(fg))CompactMenu.Dismiss();
-  // Follow the shell's actual Z position through Win+D. Desktop focus alone
-  // must never promote the boxes over a video overlay or an ordinary app.
-  while(neighbor!=0&&IsBox(neighbor))neighbor=GetWindow(neighbor,previous);
-  nint after=shell==0?1:neighbor;
-  if(after!=0&&after!=1&&(GetWindowLongW(after,ExStyle)&8)!=0&&(GetWindowLongW(shell,ExStyle)&8)==0)
-   after=0; // HWND_TOP stays in the ordinary window band.
   var ordered=boxes.Where(w=>w.IsHandleCreated&&!w.raised).OrderByDescending(w=>w==front).ToArray();
-  var batch=BeginDeferWindowPos(ordered.Length);
-  foreach(var box in ordered){
-   if(IsIconic(box.Handle))ShowWindow(box.Handle,4);
-   if((GetWindowLongW(box.Handle,ExStyle)&8)!=0)SetWindowPos(box.Handle,-2,0,0,0,0,0x213);
-   if(batch==0)break;
-   batch=DeferWindowPos(batch,box.Handle,after,0,0,0,0,0x213);
-   if(shell!=0)after=box.Handle;
+  // A foreground change often leaves the entire stack intact. Don't submit
+  // another Z-order transaction while DWM is already showing the right frame.
+  bool InPlace(){
+   nint cursor=shell;
+   for(int i=ordered.Length-1;i>=0;i--){
+    var hwnd=ordered[i].Handle;
+    if(cursor==0||GetWindow(cursor,previous)!=hwnd||IsIconic(hwnd)||(GetWindowLongW(hwnd,ExStyle)&8)!=0)return false;
+    cursor=hwnd;
+   }
+   return true;
   }
-  if(batch==0||!EndDeferWindowPos(batch))reorder=true;
+  if(!InPlace()){
+   // Follow the shell through Win+D without raising boxes over other apps.
+   while(neighbor!=0&&IsBox(neighbor))neighbor=GetWindow(neighbor,previous);
+   nint after=shell==0?1:neighbor;
+   if(after!=0&&after!=1&&(GetWindowLongW(after,ExStyle)&8)!=0&&(GetWindowLongW(shell,ExStyle)&8)==0)
+    after=0; // HWND_TOP stays in the ordinary window band.
+   var batch=BeginDeferWindowPos(ordered.Length);
+   foreach(var box in ordered){
+    if(IsIconic(box.Handle))ShowWindow(box.Handle,4);
+    if((GetWindowLongW(box.Handle,ExStyle)&8)!=0)SetWindowPos(box.Handle,-2,0,0,0,0,0x213);
+    if(batch==0)break;
+    batch=DeferWindowPos(batch,box.Handle,after,0,0,0,0,0x213);
+    if(shell!=0)after=box.Handle;
+   }
+   if(batch==0||!EndDeferWindowPos(batch))reorder=true;
+  }
   previousNeighbor=shell==0?0:GetWindow(shell,previous);
   Flyout.RaiseMenus();
   CompactMenu.Raise();
@@ -153,7 +178,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  public void Present(){
   front=this;reorder=true;Program.RefreshOrder();
  }
- public void Attach()=>Place();
+ public void Attach(){Place();Program.RefreshOrder();}
  protected override void WndProc(ref Message m){
   // Keep keyboard focus and selection, but suppress the automatic raise on
   // activation. Explicit positioning uses SWP_NOACTIVATE and passes through.
@@ -193,7 +218,9 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   var target=new Rectangle(b.X,b.Y,b.W,b.Closed?Header:b.H);
   if(mode==1&&lifting&&target.Size==ClientSize&&PresentDrag(target))return;
   EndPresentation();
-  SetWindowPos(Handle,raised?-1:1,b.X,b.Y,target.Width,target.Height,0x230);
+  // Resizing and DPI/layout refreshes must not send an existing box behind
+  // the shell for one frame. Attach and drag release own its Z position.
+  SetWindowPos(Handle,0,b.X,b.Y,target.Width,target.Height,0x234);
   if(!lifting)reorder=true;
   Invalidate();
   if(lifting)Update();

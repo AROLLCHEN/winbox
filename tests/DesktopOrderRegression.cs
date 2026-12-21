@@ -1,6 +1,13 @@
 namespace WinBox;
 
 partial class Fence {
+ sealed class PositionProbe:NativeWindow {
+  public int Changes;
+  protected override void WndProc(ref Message m){
+   if(m.Msg==0x46)Changes++;
+   base.WndProc(ref m);
+  }
+ }
  // Use real HWNDs and a stand-in desktop so the test never minimizes user apps.
  public void VerifyDesktopOrder(){
   using var desktop=new Form{ShowInTaskbar=false,Size=new(220,140)};
@@ -24,6 +31,17 @@ partial class Fence {
   Application.DoEvents();
   ArrangeDesktop(boxes,desktop.Handle,desktop.Handle);
   Check("desktop focus leaves normal and topmost windows above boxes");
+  foreach(var box in boxes)
+   if(!box.ConfigureDesktopEffects())throw new Exception("DWM rejected desktop effects");
+  Console.WriteLine("PASS DWM transition and peek exclusions");
+  var probe=new PositionProbe();
+  probe.AssignHandle(Handle);
+  try{
+   ArrangeDesktop(boxes,desktop.Handle,app.Handle);
+   ArrangeDesktop(boxes,desktop.Handle,desktop.Handle);
+   if(probe.Changes!=0)throw new Exception("Redundant positioning on focus change");
+  }finally{probe.ReleaseHandle();}
+  Console.WriteLine("PASS zero reposition requests for unchanged desktop stack");
   Activate();
   OnMouseDown(new(MouseButtons.Left,1,120,Height-40,0));
   OnMouseUp(new(MouseButtons.Left,1,120,Height-40,0));
