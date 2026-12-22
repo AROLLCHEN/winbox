@@ -192,6 +192,11 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   front=this;reorder=true;Program.RefreshOrder();
  }
  public void Attach(){Place();Program.RefreshOrder();}
+ internal bool Interacting=>lifting;
+ internal void ApplyDisplay(){
+  dragScreen=null;menu.Close();Place();
+  if(editor!=null){editor.Font=body;PositionEditor();}
+ }
  protected override void WndProc(ref Message m){
   // Keep keyboard focus and selection, but suppress the automatic raise on
   // activation. Explicit positioning uses SWP_NOACTIVATE and passes through.
@@ -201,13 +206,9 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    if((flags&0x10)==0)Marshal.WriteInt32(m.LParam,offset,flags|4);
   }
   base.WndProc(ref m);
-  if(m.Msg==0x7e&&IsHandleCreated&&!IsDisposed){
+  if((m.Msg==0x7e||m.Msg==0x1a&&m.WParam==0x2f)&&IsHandleCreated&&!IsDisposed){
    dragScreen=null;
-   BeginInvoke(()=>{
-    if(IsDisposed)return;
-    CompactMenu.Dismiss();menu.Close();
-    Place();Glass.Refresh();
-   });
+   Program.ScheduleDisplays();
   }
  }
  protected override void OnResize(EventArgs e){
@@ -225,10 +226,13 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   var a=screen.WorkingArea;
   int dpi=destination==null?Dpi.For(screen):b.Dpi;
   ScaleBox(b,dpi);ApplyDpi(dpi);
-  b.W=Math.Clamp(b.W,Math.Min(Px(260),a.Width),a.Width);
-  b.H=Math.Clamp(b.H,Math.Min(Px(152),a.Height),a.Height);
+  // The automatic grid may need smaller cells on a crowded display.
+  int Minimum(int normal,int reference,int limit)=>Math.Clamp(
+   Math.Min(Px(normal),(int)Math.Round(reference*(double)dpi/b.ReferenceSize.Dpi)),1,limit);
+  b.W=Math.Clamp(b.W,Minimum(260,b.ReferenceSize.Width,a.Width),a.Width);
+  b.H=Math.Clamp(b.H,Minimum(152,b.ReferenceSize.Height,a.Height),a.Height);
   b.X=Math.Clamp(b.X,a.Left,a.Right-b.W);b.Y=Math.Clamp(b.Y,a.Top,a.Bottom-b.H);
-  var target=new Rectangle(b.X,b.Y,b.W,b.Closed?Header:b.H);
+  var target=new Rectangle(b.X,b.Y,b.W,b.Closed?Math.Min(Header,b.H):b.H);
   if(mode==1&&lifting&&target.Size==ClientSize&&PresentDrag(target))return;
   EndPresentation();
   // Resizing and DPI/layout refreshes must not send an existing box behind

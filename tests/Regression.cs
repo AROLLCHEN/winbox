@@ -15,9 +15,10 @@ static class Regression {
    var settings=new Settings{Boxes=[layout],Transparency=32,Blur=0,Liquid=true};
    Set("config",settings);
    using var w=new Fence(layout);
-   Set("windows",new List<Fence>{w});_=w.Handle;
+   var windows=new List<Fence>{w};Set("windows",windows);_=w.Handle;
    using var watcher=new DirectoryMonitor(Program.Scan);Set("monitor",watcher);
-   if(args.FirstOrDefault()=="--gpu")GpuRegression.Run(settings);
+   if(args.FirstOrDefault()=="--displays")DisplayRegression.Run(settings,windows,Path.Combine(root,"test.json"));
+   else if(args.FirstOrDefault()=="--gpu")GpuRegression.Run(settings);
    else if(args.FirstOrDefault()=="--order")w.VerifyDesktopOrder();
    else if(args.FirstOrDefault()=="--drag")w.VerifyDrag(settings);
    else if(args.FirstOrDefault()=="--motion")w.MeasureMotion(settings,sample);

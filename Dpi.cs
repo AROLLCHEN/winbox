@@ -36,6 +36,9 @@ partial class Fence {
   e.Cancel=true;
   base.OnDpiChanged(e);
   if(b==null)return;
+  // Windows suggests each window independently during hot-plug. Keep the
+  // saved model intact until all boxes have been placed together.
+  if(!lifting&&Program.ScheduleDisplays())return;
   ApplyDpi(e.DeviceDpiNew);
   if(!IsHandleCreated||IsDisposed)return;
   if(!lifting){b.X=e.SuggestedRectangle.X;b.Y=e.SuggestedRectangle.Y;}

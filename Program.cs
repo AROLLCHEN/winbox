@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 namespace WinBox;
 class Layout {
+ public Dictionary<string,BoxPosition> Positions{get;set;}=new();
  public int Dpi{get;set;}
  internal (int Width,int Height,int Dpi) ReferenceSize;
  public bool Details{get;set;}
@@ -63,6 +64,13 @@ static class Program {
  foreach(var n in new[]{"文件夹","应用与快捷方式","桌面文件"})config.Boxes.Add(new(){Name=n,X=area.Right-Dpi.Px(496,dpi),Y=area.Top+Dpi.Px(16,dpi)+config.Boxes.Count*(h+Dpi.Px(12,dpi)),W=Dpi.Px(470,dpi),H=h,Dpi=dpi});
  }
  AssignCategories();
+ ApplyDisplays(DisplayLayout.Current(),true);
+ displayTimer.Tick+=(_,_)=>{
+  if(windows.Any(w=>w.Interacting))return;
+  displayTimer.Stop();
+  ApplyDisplays(DisplayLayout.Current(),false);
+  Glass.ScheduleRefresh();
+ };
  tray.Icon=AppIcon;tray.Text="WinBox 桌面分区";tray.ContextMenuStrip=Menu();tray.Visible=true;
  try{
  Glass.Refresh();
@@ -78,6 +86,27 @@ static class Program {
  }finally{GlassGpu.Reset();CompactMenu.Dismiss();DesktopIcons.Restore();tray.Dispose();}
  }
  internal static void RefreshOrder()=>Fence.CheckDesktop(windows);
+ static readonly System.Windows.Forms.Timer displayTimer=new(){Interval=250};
+ static string displayKey="";
+ internal static bool ScheduleDisplays(){
+  if(displayKey.Length==0)return false;
+  displayTimer.Stop();displayTimer.Start();
+  return true;
+ }
+ internal static void ApplyDisplays(DisplayArea[] screens,bool startup){
+  if(screens.Length==0){displayTimer.Start();return;}
+  string next=DisplayLayout.Key(screens);
+  if(displayKey!=next){
+   DisplayLayout.Arrange(config.Boxes,screens);
+   displayKey=next;
+   Save();
+  }
+  if(!startup){
+   CompactMenu.Dismiss();
+   foreach(var w in windows)w.ApplyDisplay();
+   RefreshOrder();
+  }
+ }
  static void AssignCategories(){
   if(config.CategoriesAssigned)return;
   for(int i=0;i<Math.Min(3,config.Boxes.Count);i++)config.Boxes[i].Category=i;
@@ -101,6 +130,7 @@ static class Program {
   return Snap.Align(bounds,screen.WorkingArea,neighbors[..count],dpi);
  }
  public static void Save(){
+ if(displayKey.Length!=0)DisplayLayout.Remember(config.Boxes,displayKey);
  try{Directory.CreateDirectory(Path.GetDirectoryName(file)!);File.WriteAllText(file+".tmp",JsonSerializer.Serialize(config));File.Move(file+".tmp",file,true);}
  catch(Exception e){tray.ShowBalloonTip(3000,"布局保存失败",e.Message,ToolTipIcon.Warning);}
  }
