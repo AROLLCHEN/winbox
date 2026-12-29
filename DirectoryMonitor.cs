@@ -2,7 +2,7 @@ namespace WinBox;
 sealed class DirectoryMonitor:IDisposable {
  readonly Dictionary<string,FileSystemWatcher> watchers=new(StringComparer.OrdinalIgnoreCase);
  readonly WindowsFormsSynchronizationContext ui=new();
- readonly System.Windows.Forms.Timer fallback=new(){Interval=30000},burst=new(){Interval=32};
+ readonly System.Windows.Forms.Timer fallback=new(){Interval=30000},burst=new(){Interval=12};
  readonly Action<IReadOnlySet<string>?> scan;
  readonly object gate=new();
  HashSet<string> pending=new(StringComparer.OrdinalIgnoreCase);
@@ -24,7 +24,9 @@ sealed class DirectoryMonitor:IDisposable {
    ui.Post(_=>{
     if(disposed)return;
     // Dispatch isolated changes immediately. Coalesce bursts to keep the UI responsive.
-    if(Environment.TickCount64-last<32)burst.Start();else Flush();
+    long elapsed=Environment.TickCount64-last;
+    if(elapsed>=12)Flush();
+    else{burst.Interval=(int)(12-elapsed);burst.Start();}
    },null);
   }
  }

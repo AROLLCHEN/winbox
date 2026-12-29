@@ -18,13 +18,14 @@ static class Regression {
    var windows=new List<Fence>{w};Set("windows",windows);_=w.Handle;
    using var watcher=new DirectoryMonitor(Program.Scan);Set("monitor",watcher);
    if(args.FirstOrDefault()=="--displays")DisplayRegression.Run(settings,windows,Path.Combine(root,"test.json"));
+   else if(args.FirstOrDefault()=="--interactions")w.VerifyInteractions(settings,sample,args.ElementAtOrDefault(1));
    else if(args.FirstOrDefault()=="--gpu")GpuRegression.Run(settings);
    else if(args.FirstOrDefault()=="--order")w.VerifyDesktopOrder();
    else if(args.FirstOrDefault()=="--drag")w.VerifyDrag(settings);
    else if(args.FirstOrDefault()=="--motion")w.MeasureMotion(settings,sample);
    else w.Verify(sample,args.FirstOrDefault(),settings);
    w.Close();
-  }finally{GlassGpu.Reset();Directory.Delete(root,true);}
+  }finally{Program.FlushSaves();GlassGpu.Reset();Directory.Delete(root,true);}
  }
 }
 partial class Fence {
@@ -132,9 +133,11 @@ partial class Fence {
    var old=Location;Location=new Point(Left+32,Top+46);
    OnPaint(new PaintEventArgs(g,ClientRectangle));
    Location=old;OnPaint(new PaintEventArgs(g,ClientRectangle));
+   Assert(original.GetPixel(0,8).A==255,"opaque first background column");
    Assert(Enumerable.Range(0,Width).All(x=>original.GetPixel(x,8)==img.GetPixel(x,8)),"drag back restores bevel");
   }
   if(output!=null)img.Save(Path.Combine(output,"WinBox-Sort.png"));
+  Program.FlushSaves();
   var saved=System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(Path.Combine(root,"..","test.json")))!;
   Assert(saved.Boxes[0].SortColumn==3&&saved.Boxes[0].Descending,"saved sort");
   Assert(saved.Boxes[0].Details,"saved mode");

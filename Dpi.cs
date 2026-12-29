@@ -16,18 +16,21 @@ static class Dpi {
 partial class Fence {
  int uiDpi=96;
  int Px(int value)=>Dpi.Px(value,uiDpi);
- Rectangle ButtonRect(int x)=>new(x,Px(10),Px(32),Px(32));
+ Rectangle ButtonRect(int x)=>new(x,Px(10),Px(Style.Button),Px(Style.Button));
  void ApplyDpi(int dpi){
   if(dpi==uiDpi)return;
   int first=scroll*Columns;
   uiDpi=dpi;
   heading.Dispose();small.Dispose();symbol.Dispose();body.Dispose();
+  captionFont.Dispose();columnFont.Dispose();
+  captionFont=Dpi.Font("Microsoft YaHei UI",8.25f,dpi);
+  columnFont=Dpi.Font("Microsoft YaHei UI",8.5f,dpi);
   heading=Dpi.Font("Microsoft YaHei UI",11,dpi,FontStyle.Bold);
   small=Dpi.Font("Segoe UI",9,dpi,FontStyle.Bold);
   symbol=Dpi.Font("Segoe Fluent Icons",11,dpi);
   Font=body=Dpi.Font("Microsoft YaHei UI",9,dpi);
-  foreach(var icon in icons.Values)icon.Dispose();
-  icons.Clear();ClearLabels();scene=null;
+  PositionSearch();
+  ClearIcons();ClearLabels();scene=null;
   scroll=Math.Min(first/Columns,Max);
   if(Width>0&&Height>0)Shape();
  }
@@ -44,7 +47,7 @@ partial class Fence {
   if(!lifting){b.X=e.SuggestedRectangle.X;b.Y=e.SuggestedRectangle.Y;}
   BeginInvoke(()=>{
    if(IsDisposed)return;
-   CompactMenu.Dismiss();menu.Close();
+   CompactMenu.Dismiss();boxMenu?.Close();
    Place();
    if(editor!=null){editor.Font=body;PositionEditor();}
   });

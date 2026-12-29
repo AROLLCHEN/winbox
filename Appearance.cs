@@ -44,13 +44,23 @@ class PercentSlider:Control {
   Glass.Text(g,t+(max==100?"%":" px"),labelFont,new(width-60,1,52,28),ink);
   int x=16+(width-32)*t/max;
   Glass.Pill(g,new(16,37,width-32,4),2,Color.FromArgb(48,ink));
-  if(x-16>=4)Glass.Pill(g,new(16,37,x-16,4),2,ink);
-  using var brush=new SolidBrush(ink);
+  if(x-16>=4)Glass.Pill(g,new(16,37,x-16,4),2,Style.Accent(Program.Dark));
+  using var shadow=new SolidBrush(Color.FromArgb(44,Color.Black));
+  using var brush=new SolidBrush(Color.White);
+  using var rim=new Pen(Focused?Style.Accent(Program.Dark):Color.FromArgb(48,Color.Black),Focused?1.6f:1f);
+  g.FillEllipse(shadow,x-8,32,16,16);
   g.FillEllipse(brush,x-7,32,14,14);
+  g.DrawEllipse(rim,x-7,32,14,14);
  }
- void Change(int value){write(Math.Clamp(value,0,max));Invalidate();}
+ void Change(int value){
+  value=Math.Clamp(value,0,max);
+  if(read()==value)return;
+  write(value);Invalidate();
+ }
  void Slide(int x)=>Change((int)Math.Round((x-Pad)*(double)max/Math.Max(1,Width-2*Pad)));
- protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Left){Capture=true;Slide(e.X);}}
+ protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Left){Focus();Capture=true;Slide(e.X);}}
+ protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+ protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
  protected override void OnMouseMove(MouseEventArgs e){if(Capture&&e.Button==MouseButtons.Left)Slide(e.X);}
  protected override void OnMouseUp(MouseEventArgs e){Capture=false;Program.Save();}
  protected override void OnMouseWheel(MouseEventArgs e){Change(read()+Math.Sign(e.Delta));Program.Save();}

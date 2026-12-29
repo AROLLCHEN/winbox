@@ -5,6 +5,7 @@ partial class Fence {
  readonly HashSet<string> selected=new(StringComparer.OrdinalIgnoreCase);
  readonly Stack<string> history=new();
  readonly Stack<int> offsets=new();
+ readonly Stack<(string Folder,int Offset)> forward=new();
  int pendingScroll;
  string? current=>history.Count>0?history.Peek():b.Folder;
  public string? CurrentFolder=>current;
@@ -13,7 +14,7 @@ partial class Fence {
  Rectangle marquee;
  HashSet<string> baseline=[];
  bool collapse;
- string[] Selection()=>paths.Where(selected.Contains).ToArray();
+ string[] Selection()=>selected.Count==0?[]:paths.Where(selected.Contains).ToArray();
  void SelectItem(int i,Keys mods){
   if(i<0||i>=paths.Count)return;
   if(!mods.HasFlag(Keys.Control))selected.Clear();
@@ -28,12 +29,22 @@ partial class Fence {
   Invalidate();
  }
  void ClearItems(){selected.Clear();anchor=focus=-1;Invalidate();}
- void Navigate(string? path){
+ void Navigate(string? path,bool fromForward=false){
+  if(path==null&&history.Count==0)return;
+  CloseSearch();
   if(path==null){
-   if(!history.TryPop(out _))return;
+   forward.Push((history.Pop(),scroll));
    pendingScroll=offsets.Pop();
-  }else{offsets.Push(scroll);history.Push(path);pendingScroll=0;}
-  ClearItems();scroll=0;unavailable=false;Fill([]);Invalidate();Program.Scan();
+  }else{
+   if(!fromForward)forward.Clear();
+   offsets.Push(scroll);history.Push(path);
+   if(!fromForward)pendingScroll=0;
+  }
+  ClearItems();scroll=0;unavailable=false;Fill([]);Invalidate();Program.SyncFolders();RefreshHere();
+ }
+ void Forward(){
+  if(!forward.TryPop(out var item))return;
+  pendingScroll=item.Offset;Navigate(item.Folder,true);
  }
  internal void OpenItems(string[] items){
   if(items.Length==1&&Directory.Exists(items[0]))Navigate(items[0]);
@@ -52,13 +63,15 @@ partial class Fence {
  }
  void Marquee(Point p){
   var origin=PointToClient(start);
-  marquee=Rectangle.Intersect(new Rectangle(0,Header,Width,Height-Header),
+  marquee=Rectangle.Intersect(new Rectangle(0,ContentTop,Width,Height-ContentTop),
    Rectangle.FromLTRB(Math.Min(p.X,origin.X),Math.Min(p.Y,origin.Y),Math.Max(p.X,origin.X),Math.Max(p.Y,origin.Y)));
   selected.Clear();selected.UnionWith(baseline);
-  for(int i=scroll*Columns;i<Math.Min(paths.Count,(scroll+Page)*Columns);i++)
+  for(int i=scroll*Columns;i<Math.Min(paths.Count,(scroll+Page)*Columns);i++){
    if(Rectangle.Inflate(Tile(i),-Px(9),-Px(6)).IntersectsWith(marquee))selected.Add(paths[i]);
+  }
   Invalidate();
  }
+ internal void RefreshHere()=>Program.Scan(new HashSet<string>(StringComparer.OrdinalIgnoreCase){Destination});
  void ContextFor(int i,Point pos){
   if(!selected.Contains(paths[i]))SelectItem(i,Keys.None);
   var items=Selection();
@@ -74,17 +87,26 @@ partial class Fence {
    if(key==Keys.Escape){CompactMenu.Dismiss();return true;}
    return base.ProcessCmdKey(ref msg,key);
   }
+  if(key==(Keys.Control|Keys.F)){FindFiles();return true;}
+  if(SearchKey(key))return true;
+  if(search?.Focused==true)return base.ProcessCmdKey(ref msg,key);
+  if(key==(Keys.Control|Keys.Enter)){Program.Open(Destination);return true;}
   if(b.Closed)return base.ProcessCmdKey(ref msg,key);
-  int step=(key&Keys.KeyCode) switch{Keys.Left=>-1,Keys.Right=>1,Keys.Up=>-Columns,Keys.Down=>Columns,Keys.Home=>-paths.Count,Keys.End=>paths.Count,_=>0};
+  int step=(key&Keys.KeyCode) switch{Keys.Left=>-1,Keys.Right=>1,Keys.Up=>-Columns,Keys.Down=>Columns,
+   Keys.PageUp=>-Page*Columns,Keys.PageDown=>Page*Columns,Keys.Home=>-paths.Count,Keys.End=>paths.Count,_=>0};
   if(step!=0&&!key.HasFlag(Keys.Alt)&&paths.Count>0){
-   SelectItem(Math.Clamp(focus+step,0,paths.Count-1),key&Keys.Shift);return true;
+   int next=focus<0&&(key&Keys.KeyCode)!=Keys.End?0:Math.Clamp(focus+step,0,paths.Count-1);
+   SelectItem(next,key&Keys.Shift);return true;
   }
   var list=Selection();
   try{
    switch(key){
-    case Keys.Control|Keys.A:selected.UnionWith(paths);Invalidate();break;
+    case Keys.Control|Keys.D1:SetDetails(false);break;
+    case Keys.Control|Keys.D2:SetDetails(true);break;
+    case Keys.Control|Keys.A:selected.UnionWith(paths);if(focus<0&&paths.Count>0)focus=anchor=0;Invalidate();break;
     case Keys.Escape:ClearItems();break;
     case Keys.Back:case Keys.Alt|Keys.Left:case Keys.Alt|Keys.Up:Navigate(null);break;
+    case Keys.Alt|Keys.Right:Forward();break;
     case Keys.Enter:OpenItems(list);break;
     case Keys.Control|Keys.C:case Keys.Control|Keys.X:
      if(list.Length>0)new ShellMenu().Show(this,list,Cursor.Position,key.HasFlag(Keys.X)?"cut":"copy");break;
@@ -92,9 +114,10 @@ partial class Fence {
     case Keys.Delete:if(list.Length>0)new ShellMenu().Show(this,list,Cursor.Position,"delete");break;
     case Keys.F2:if(list.Length==1)RenameItem(list[0]);break;
     case Keys.Control|Keys.Shift|Keys.N:CreateFolder();break;
-    case Keys.F5:Program.Scan();break;
+    case Keys.F5:RefreshHere();break;
     case Keys.Apps:case Keys.Shift|Keys.F10:
-     if(list.Length>0)ContextFor(paths.IndexOf(list[0]),PointToScreen(Tile(paths.IndexOf(list[0])).Location));break;
+     if(list.Length>0)ContextFor(paths.IndexOf(list[0]),PointToScreen(Tile(paths.IndexOf(list[0])).Location));
+     else CompactMenu.Show(this,[],PointToScreen(new Point(Px(20),ContentTop)));break;
     default:return base.ProcessCmdKey(ref msg,key);
    }
   }catch(Exception ex){MessageBox.Show(ex.Message,"WinBox");}
@@ -136,7 +159,7 @@ partial class Fence {
   var cell=Tile(i);
   if(b.Details){
    edit.TextAlign=HorizontalAlignment.Left;
-   edit.SetBounds(cell.Left+Px(30),cell.Top+(cell.Height-edit.Height)/2,NameWidth-Px(32),edit.Height);
+   edit.SetBounds(cell.Left+Px(30),cell.Top+(cell.Height-edit.Height)/2,Math.Max(1,NameWidth-Px(32)),edit.Height);
   }else{
    int width=Math.Clamp(TextRenderer.MeasureText(edit.Text+"  ",body).Width+Px(14),Cell-Px(6),Width-Px(12));
    edit.Width=width;
@@ -168,7 +191,7 @@ partial class Fence {
     }
    }
    editingPath=null;editor=null;
-   Program.Scan();
+   RefreshHere();
    Controls.Remove(edit);edit.Dispose();Invalidate();
   }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){
    MessageBox.Show(this,ex.Message,"无法重命名",MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -178,12 +201,13 @@ partial class Fence {
  void ApplyName(string path,string name){
   string target=Path.Combine(Path.GetDirectoryName(path)!,name);
   if(Directory.Exists(path))Directory.Move(path,target);else File.Move(path,target);
-  Program.Renamed(path,target);Program.Scan();
+  Program.Renamed(path,target);
  }
  static bool Valid(string name)=>!string.IsNullOrWhiteSpace(name)&&name.IndexOfAny(Path.GetInvalidFileNameChars())<0&&!name.EndsWith('.')&&!name.EndsWith(' ');
  [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]
  static extern bool CreateDirectoryW(string path,nint security);
  internal void CreateFolder(){
+  CloseSearch();
   for(int i=1;;i++){
    var name=i==1?"新建文件夹":$"新建文件夹 ({i})";
    var target=Path.Combine(Destination,name);
@@ -204,26 +228,31 @@ partial class Fence {
   bool cut=data.GetData("Preferred DropEffect") is MemoryStream ms&&ms.Length>=4&&BitConverter.ToInt32(ms.ToArray())==2;
   if(Transfer(files,Destination,cut)&&cut&&Clipboard.GetFileDropList().Cast<string>().SequenceEqual(files))Clipboard.Clear();
  }
+ int dropIndex=-1;
  string DropTarget(DragEventArgs e){
   int i=Hit(PointToClient(new Point(e.X,e.Y)));
-  return i>=0&&Directory.Exists(paths[i])?paths[i]:Destination;
+  return i>=0&&ReadInfo(paths[i]).Folder?paths[i]:Destination;
  }
  void DragFeedback(object? sender,DragEventArgs e){
   e.Effect=DragDropEffects.None;
-  if(e.Data?.GetData(DataFormats.FileDrop) is not string[] files||files.Length==0)return;
+  if(e.Data?.GetData(DataFormats.FileDrop) is not string[] files||files.Length==0){EndDrop();return;}
   var target=DropTarget(e);
   bool grouping=current==null&&target==Destination&&files.All(f=>string.Equals(Path.GetDirectoryName(f),Destination,StringComparison.OrdinalIgnoreCase));
   bool copy=(e.KeyState&8)!=0||((e.KeyState&4)==0&&files.Any(f=>Path.GetPathRoot(f)!=Path.GetPathRoot(target)));
-  e.Effect=e.AllowedEffect&(grouping?DragDropEffects.Link:copy?DragDropEffects.Copy:DragDropEffects.Move);
-  over=e.Effect!=DragDropEffects.None;Invalidate();
+  if(!files.Any(f=>target.Equals(f,StringComparison.OrdinalIgnoreCase)||target.StartsWith(f+"\\",StringComparison.OrdinalIgnoreCase)))
+   e.Effect=e.AllowedEffect&(grouping?DragDropEffects.Link:copy?DragDropEffects.Copy:DragDropEffects.Move);
+  bool active=e.Effect!=DragDropEffects.None;
+  int next=active&&target!=Destination?Hit(PointToClient(new Point(e.X,e.Y))):-1;
+  if(active!=over||dropIndex!=next){over=active;dropIndex=next;Invalidate();}
  }
+ void EndDrop(){over=false;dropIndex=-1;Invalidate();}
  void DropFiles(object? sender,DragEventArgs e){
   try{
    DragFeedback(sender,e);
    if(e.Data?.GetData(DataFormats.FileDrop) is not string[] files)return;
    if(e.Effect==DragDropEffects.Link)Program.Pin(files,b);
    else if(e.Effect!=DragDropEffects.None&&!Transfer(files,DropTarget(e),e.Effect==DragDropEffects.Move))e.Effect=DragDropEffects.None;
-  }finally{over=false;Invalidate();}
+  }finally{EndDrop();}
  }
  [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
  struct Operation{

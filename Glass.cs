@@ -14,63 +14,115 @@ static class Glass {
  public static void Pill(Graphics g,Rectangle r,int radius,Color c){
   using var p=Round(r,radius);using var brush=new SolidBrush(c);g.FillPath(brush,p);
  }
- public static void Text(Graphics g,string s,Font f,Rectangle r,Color c,bool left=false){
+ public static void Text(Graphics g,string s,Font f,Rectangle r,Color c,bool left=false,bool right=false,bool contrast=false){
+  if(r.Width<=0||r.Height<=0||s.Length==0)return;
   g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
   using var brush=new SolidBrush(c);
   using var format=new StringFormat(StringFormatFlags.NoWrap){
-   Alignment=left?StringAlignment.Near:StringAlignment.Center,
+   Alignment=right?StringAlignment.Far:left?StringAlignment.Near:StringAlignment.Center,
    LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter
   };
+  if(contrast&&Program.Transparency>=60){
+   // A narrow halo keeps one ink color across a mixed wallpaper. File
+   // labels include this in their cached bitmap, not in each drag frame.
+   using var shade=new SolidBrush(c.G<128?Color.FromArgb(48,Color.White):Color.FromArgb(71,Color.Black));
+   float d=Math.Max(1,f.Size/14);
+   var bounds=(RectangleF)r;
+   bounds.Offset(-d,0);g.DrawString(s,f,shade,bounds,format);
+   bounds.Offset(2*d,0);g.DrawString(s,f,shade,bounds,format);
+   bounds.Offset(-d,-d);g.DrawString(s,f,shade,bounds,format);
+   bounds.Offset(0,2*d);g.DrawString(s,f,shade,bounds,format);
+  }
   g.DrawString(s,f,brush,r,format);
  }
  public static int Version{get;private set;}
  static readonly Dictionary<Rectangle,(string Stamp,Bitmap Image)> walls=[];
  static readonly System.Windows.Forms.Timer pending=new(){Interval=55};
- static Glass(){pending.Tick+=(_,_)=>{pending.Stop();Refresh();};}
- public static void ScheduleRefresh()=>pending.Start();
- public static void Refresh(){
-  try{
-   var monitors=Wallpaper.Read();
-   var active=new HashSet<Rectangle>();
-   foreach(var monitor in monitors){
-    var r=monitor.Bounds;
-    var bounds=Rectangle.FromLTRB(r.left,r.top,r.right,r.bottom);
-    if(bounds.Width<=0||bounds.Height<=0||!File.Exists(monitor.Path))continue;
-    active.Add(bounds);
-    Load(monitor.Path,bounds,monitor.Position);
-   }
-   foreach(var key in walls.Keys.Except(active).ToArray()){
-    walls[key].Image.Dispose();walls.Remove(key);Version++;
-   }
-  }catch(Exception e) when(e is IOException or ArgumentException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException){ }
+ static bool busy;
+ static int revision;
+ static Glass(){pending.Tick+=UpdateWallpaper;}
+ public static void ScheduleRefresh(){
+  revision++;
+  pending.Stop();pending.Start();
  }
- static void Load(string path,Rectangle bounds,int position){
-   string id=path+File.GetLastWriteTimeUtc(path).Ticks+"-"+Program.Blur+"-"+position;
-   if(walls.TryGetValue(bounds,out var old)&&id==old.Stamp)return;   using var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+ static async void UpdateWallpaper(object? sender,EventArgs e){
+  if(busy)return;
+  pending.Stop();
+  busy=true;
+  try{
+   int requested=revision;
+   var prepared=await Prepare();
+   if(requested==revision)Install(prepared);
+   else if(prepared!=null)foreach(var entry in prepared.Values)entry.Image?.Dispose();
+  }finally{busy=false;}
+ }
+ // Workers receive immutable stamps. Only the UI thread owns installed images.
+ internal static Task<Dictionary<Rectangle,(string Stamp,Bitmap? Image)>?> Prepare(){
+  var stamps=walls.ToDictionary(p=>p.Key,p=>p.Value.Stamp);
+  int blur=Program.Blur;
+  return Task.Run(()=>{
+   var result=new Dictionary<Rectangle,(string Stamp,Bitmap? Image)>();
+   try{
+    foreach(var monitor in Wallpaper.Read()){
+     var r=monitor.Bounds;
+     var bounds=Rectangle.FromLTRB(r.left,r.top,r.right,r.bottom);
+     if(bounds.Width<=0||bounds.Height<=0||result.ContainsKey(bounds)||!File.Exists(monitor.Path))continue;
+     string id=monitor.Path+File.GetLastWriteTimeUtc(monitor.Path).Ticks+"-"+blur+"-"+monitor.Position;
+     result[bounds]=(id,stamps.GetValueOrDefault(bounds)==id?null:Load(monitor.Path,bounds,monitor.Position,blur));
+    }
+    return result;
+   }catch(Exception ex) when(ex is IOException or ArgumentException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException or OutOfMemoryException){
+    foreach(var entry in result.Values)entry.Image?.Dispose();
+    return null;
+   }
+  });
+ }
+ public static void Refresh()=>Install(Prepare().GetAwaiter().GetResult());
+ internal static void Install(Dictionary<Rectangle,(string Stamp,Bitmap? Image)>? prepared){
+  if(prepared==null)return;
+  int before=Version;
+  foreach(var (bounds,entry) in prepared){
+   if(entry.Image==null)continue;
+   if(walls.Remove(bounds,out var old))old.Image.Dispose();
+   walls[bounds]=(entry.Stamp,entry.Image);Version++;
+  }
+  foreach(var key in walls.Keys.Except(prepared.Keys).ToArray()){
+   walls[key].Image.Dispose();walls.Remove(key);Version++;
+  }
+  if(before!=Version)foreach(Form f in Application.OpenForms)if(f is Fence)f.Invalidate();
+ }
+ static Bitmap Load(string path,Rectangle bounds,int position,int blur){
+   using var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
    using var src=Image.FromStream(stream);
-   int divisor=Math.Clamp(Program.Blur/8,1,8);
-   int w=bounds.Width/divisor,h=bounds.Height/divisor;
-   using var small=new Bitmap(w,h);
-   using(var g=Graphics.FromImage(small)){
-    float scale=position switch{
-     0=>1f/divisor,3=>Math.Min((float)w/src.Width,(float)h/src.Height),
-     _=>Math.Max((float)w/src.Width,(float)h/src.Height)};
-    g.Clear(Color.Black);
-    float x=src.Width*scale,y=src.Height*scale;
-    g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-    if(position==2)g.DrawImage(src,0,0,w,h);
-    else g.DrawImage(src,(w-x)/2,(h-y)/2,x,y);
-   }
-   // Keep the original 24 px sigma at 50%. Zero bypasses downsampling and convolution.
-   if(Program.Blur>0)Gaussian(small,Program.Blur*0.48/divisor);
-   var result=new Bitmap(bounds.Width,bounds.Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-   using(var g=Graphics.FromImage(result)){
-    g.Clear(Color.Black);
-    g.DrawImage(small,0,0,bounds.Width,bounds.Height);
-   }
-   old.Image?.Dispose();walls[bounds]=(id,result);Version++;
-   foreach(Form f in Application.OpenForms)f.Invalidate();
-
+   // Keep sigma in screen pixels. A smaller working surface bounds the
+   // kernel cost at high blur while leaving sharp wallpapers at full size.
+   int divisor=Math.Clamp((int)Math.Round(blur*.48/3),1,12);
+   int w=Math.Max(1,bounds.Width/divisor),h=Math.Max(1,bounds.Height/divisor);
+   var format=System.Drawing.Imaging.PixelFormat.Format32bppPArgb;
+   var small=new Bitmap(w,h,format);
+   try{
+    using(var g=Graphics.FromImage(small)){
+     float scale=position switch{
+      0=>1f/divisor,3=>Math.Min((float)w/src.Width,(float)h/src.Height),
+      _=>Math.Max((float)w/src.Width,(float)h/src.Height)};
+     g.Clear(Color.Black);
+     float x=src.Width*scale,y=src.Height*scale;
+     g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+     if(position==2)g.DrawImage(src,0,0,w,h);
+     else g.DrawImage(src,(w-x)/2,(h-y)/2,x,y);
+    }
+    if(blur>0)Gaussian(small,blur*.48/divisor);
+    if(divisor==1)return small;
+    var result=new Bitmap(bounds.Width,bounds.Height,format);
+    try{
+     using var g=Graphics.FromImage(result);
+     using var attr=new System.Drawing.Imaging.ImageAttributes();
+     attr.SetWrapMode(WrapMode.TileFlipXY);
+     g.DrawImage(small,new(Point.Empty,bounds.Size),0,0,w,h,GraphicsUnit.Pixel,attr);
+     return result;
+    }catch{result.Dispose();throw;}
+   }catch{if(divisor==1)small.Dispose();throw;}
+   finally{if(divisor!=1)small.Dispose();}
  }
  static void Gaussian(Bitmap image,double sigma){
   int w=image.Width,h=image.Height,r=(int)Math.Ceiling(3*sigma);

@@ -97,6 +97,7 @@ static class Performance {
     mapped.Frame(canvas);
    },11);
   }finally{
+   Program.FlushSaves();
    foreach(var w in windows)w.Close();
    Directory.Delete(root,true);
   }

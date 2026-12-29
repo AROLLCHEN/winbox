@@ -18,12 +18,25 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
 
 
  readonly Dictionary<string,Bitmap> icons=new(StringComparer.OrdinalIgnoreCase);
+ readonly Dictionary<string,Bitmap> fileTypes=new(StringComparer.OrdinalIgnoreCase);
+ void ClearIcons(){
+  foreach(var image in icons.Values)image.Dispose();
+  foreach(var image in fileTypes.Values)image.Dispose();
+  icons.Clear();fileTypes.Clear();
+ }
  Bitmap IconFor(string path){
-  if(icons.TryGetValue(path,out var bitmap))return bitmap;
+  // Share only document types with a standard association. Shortcuts, apps,
+  // icon files and customized folders still use the actual Shell item.
+  string ext=Path.GetExtension(path);
+  bool shared=metadata.TryGetValue(path,out var item)&&!item.Folder&&ext.ToLowerInvariant() is
+   ".txt" or ".log" or ".md" or ".json" or ".csv" or ".pdf" or ".docx" or ".pptx" or ".xlsx" or ".zip";
+  var cache=shared?fileTypes:icons;
+  string cacheKey=shared?ext:path;
+  if(cache.TryGetValue(cacheKey,out var bitmap))return bitmap;
   if(icons.Count>=256){
    var key=icons.Keys.First();icons[key].Dispose();icons.Remove(key);
   }
-  SHGetFileInfo(path,0,out var info,(uint)Marshal.SizeOf<Info>(),0x100);
+  SHGetFileInfo(path,shared?0x80u:0,out var info,(uint)Marshal.SizeOf<Info>(),shared?0x110u:0x100u);
   // SHIL_EXTRALARGE supplies a 48px source even on a 96 DPI primary display.
   if(uiDpi>96&&info.icon!=0&&SHGetImageList(2,in ImageListId,out var list)==0){
    try{
@@ -34,13 +47,14 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   try{
    using var icon=info.icon==0?(Icon)SystemIcons.Application.Clone():Icon.FromHandle(info.icon);
    bitmap=icon.ToBitmap();
-   icons[path]=bitmap;
+   cache[cacheKey]=bitmap;
    return bitmap;
   }finally{if(info.icon!=0)DestroyIcon(info.icon);}
  }
  List<string> paths=[];
  readonly ToolTip tip=new();
- readonly ContextMenuStrip menu;
+ ContextMenuStrip? boxMenu;
+ ContextMenuStrip menu=>boxMenu??=Program.Menu(b);
  Font heading=Dpi.Font("Microsoft YaHei UI",11,96,FontStyle.Bold);
  Font small=Dpi.Font("Segoe UI",9,96,FontStyle.Bold);
  Font symbol=Dpi.Font("Segoe Fluent Icons",11,96);
@@ -51,14 +65,14 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  int dragDpi;
  Rectangle initial;
  Edge resizing;
- int Header=>Px(52);
- int ContentTop=>Header+(b.Details?Px(30):0);
+ int Header=>Px(Style.Header);
+ int ContentTop=>Header+(b.Details?Px(Style.ColumnBar):0);
  int Columns=>b.Details?1:Math.Max(2,(Width-Px(24))/Px(82));
  int Rows=>(paths.Count+Columns-1)/Columns;
- int Step=>b.Details?Px(32):Math.Clamp((Height-Px(64))/Math.Max(1,(Height-Px(64))/Px(76)),Px(76),Px(88));
+ int Step=>b.Details?Px(Style.Row):Math.Clamp((Height-Px(64))/Math.Max(1,(Height-Px(64))/Px(76)),Px(76),Px(88));
  int Page=>Math.Max(1,(Height-ContentTop-Px(12))/Step);
  int Max=>Math.Max(0,Rows-Page);
- int Cell=>(Width-Px(22))/Columns;
+ int Cell=>Math.Max(1,(Width-Px(24))/Columns);
  int LeftPad=>(Width-Cell*Columns)/2;
  Rectangle Tile(int i)=>new(LeftPad+i%Columns*Cell,ContentTop+(i/Columns-scroll)*Step,Cell,Step);
  int Hit(Point p){
@@ -70,10 +84,10 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   b=model;AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;Icon=Program.AppIcon;
   StartPosition=FormStartPosition.Manual;Bounds=new(b.X,b.Y,b.W,b.H);
   Font=body;DoubleBuffered=true;ResizeRedraw=true;
-  menu=Program.Menu(b);AllowDrop=true;
+  AllowDrop=true;
   DragEnter+=DragFeedback;DragOver+=DragFeedback;DragDrop+=DropFiles;
-  DragLeave+=(_,_)=>{over=false;Invalidate();};
-  FormClosed+=(_,_)=>{DisposeFrame();lens.Dispose();if(front==this)front=null;foreach(var i in icons.Values)i.Dispose();menu.Dispose();heading.Dispose();small.Dispose();symbol.Dispose();body.Dispose();tip.Dispose();};
+  DragLeave+=(_,_)=>EndDrop();
+  FormClosed+=(_,_)=>{DisposeFrame();lens.Dispose();if(front==this)front=null;ClearIcons();boxMenu?.Dispose();heading.Dispose();small.Dispose();symbol.Dispose();body.Dispose();captionFont.Dispose();columnFont.Dispose();tip.Dispose();};
   UpdateTitle();
  }
  public void Theme(bool value){dark=value;Invalidate();}
@@ -132,6 +146,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  }
  protected override void OnMouseCaptureChanged(EventArgs e){
   base.OnMouseCaptureChanged(e);
+  if(!Capture&&mode is 3 or 4){mode=0;marquee=Rectangle.Empty;Invalidate();}
   if(!Capture&&lifting){
    ReleaseLift();mode=0;Program.Save();
   }
@@ -194,7 +209,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  public void Attach(){Place();Program.RefreshOrder();}
  internal bool Interacting=>lifting;
  internal void ApplyDisplay(){
-  dragScreen=null;menu.Close();Place();
+  dragScreen=null;boxMenu?.Close();Place();
   if(editor!=null){editor.Font=body;PositionEditor();}
  }
  protected override void WndProc(ref Message m){
@@ -216,6 +231,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   if(WindowState==FormWindowState.Minimized){BeginInvoke(()=>{WindowState=FormWindowState.Normal;Place();});return;}
   if(Width<40||Height<40)return;
   Shape();
+  PositionSearch();
   if(paths!=null)scroll=Math.Min(scroll,Max);
  }
  public void Shape(){
@@ -243,7 +259,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   if(lifting)Update();
  }
  bool loading,unavailable,refreshAgain;
- public void ResetView(){history.Clear();offsets.Clear();pendingScroll=0;ClearItems();scroll=0;unavailable=false;Fill([]);Invalidate();}
+ public void ResetView(){CloseSearch();history.Clear();offsets.Clear();forward.Clear();pendingScroll=0;ClearItems();scroll=0;unavailable=false;Fill([]);Invalidate();}
  public async void RefreshFolder(string path){
   if(loading){refreshAgain=true;return;}
   refreshAgain=false;
@@ -257,6 +273,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    if(!IsDisposed&&path==current){unavailable=true;Fill([]);Invalidate();}
   }finally{
    loading=false;
+   if(!IsDisposed&&paths.Count==0)Invalidate();
    if(!IsDisposed&&current is string latest&&(refreshAgain||latest!=path))RefreshFolder(latest);
   }
  }
@@ -268,66 +285,52 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    icons.Clear();
   }
   next=Sorted(next);
+  if(search!=null){unfiltered=next;next=Filter(next);}
   if(paths.SequenceEqual(next))return;
+  string? focused=focus>=0&&focus<paths.Count?paths[focus]:null;
+  string? anchored=anchor>=0&&anchor<paths.Count?paths[anchor]:null;
   paths=next;selected.IntersectWith(paths);pressed=-1;
-  scroll=Math.Min(pendingScroll>0?pendingScroll:scroll,Max);pendingScroll=0;Invalidate();
+  focus=focused==null?-1:paths.IndexOf(focused);
+  anchor=anchored==null?-1:paths.IndexOf(anchored);
+  scroll=Math.Min(pendingScroll>0?pendingScroll:scroll,Max);
+  if(next.Count>0)pendingScroll=0;
+  Invalidate();
  }
  void PaintSelection(Graphics g,Rectangle cell,bool bright){
-  var rect=Rectangle.Inflate(cell,-Px(3),-Px(2));
-  int radius=Px(b.Details?9:15);
+  var rect=Rectangle.Inflate(cell,-Px(2),-Px(1));
+  int radius=Px(b.Details?8:14);
+  var tint=bright?Color.FromArgb(34,50,67,90):Color.FromArgb(66,160,188,218);
+  Glass.Pill(g,rect,radius,tint);
   using var shape=Glass.Round(rect,radius);
-  using var shadow=new Pen(Color.FromArgb(bright?58:32,18,29,42),2.4f*uiDpi/96);
-  g.DrawPath(shadow,shape);
-  using var tint=new LinearGradientBrush(rect,Color.Transparent,Color.Transparent,75f);
-  tint.InterpolationColors=new ColorBlend{
-   Positions=[0f,.12f,.52f,.88f,1f],
-   Colors=[Color.FromArgb(86,235,246,255),Color.FromArgb(50,206,224,237),
-    bright?Color.FromArgb(40,31,50,70):Color.FromArgb(42,189,204,218),
-    Color.FromArgb(34,92,114,140),Color.FromArgb(68,225,245,255)]
-  };
-  g.FillPath(tint,shape);
-  using var rim=new LinearGradientBrush(rect,Color.Transparent,Color.Transparent,53f);
-  rim.InterpolationColors=new ColorBlend{Positions=[0,.32f,.72f,1],Colors=[
-   Color.FromArgb(220,255,255,255),Color.FromArgb(70,226,240,255),
-   Color.FromArgb(80,91,110,127),Color.FromArgb(192,239,252,255)]};
-  using var stroke=new Pen(rim,1.35f*uiDpi/96);
-  g.DrawPath(stroke,shape);
+  using var pen=new Pen(bright?Color.FromArgb(73,52,71,98):Color.FromArgb(98,185,207,226),Math.Max(1,uiDpi/96f));
+  g.DrawPath(pen,shape);
  }
  void DrawBox(Graphics g,Rectangle clip,bool bright,Rectangle target){
-  g.SmoothingMode=SmoothingMode.AntiAlias;
   lens.Paint(g,target,Px(b.Radius));
+  g.SmoothingMode=SmoothingMode.AntiAlias;
   DrawContent(g,clip,bright);
  }
  void DrawContent(Graphics g,Rectangle clip,bool bright){
-  Color ink=bright?Color.FromArgb(12,20,32):Color.White;
-  Color wash=Color.FromArgb(bright?20:32,ink);
-  using var edge=new Pen(Color.FromArgb(over?230:84,Color.White),Px(over?3:1));
+  Color ink=Style.Ink(bright);
+  Color wash=Color.FromArgb(bright?16:25,ink);
+  using var edge=new Pen(over?Style.Accent(!bright):Color.FromArgb(84,Color.White),Px(over?3:1));
   using var outline=Glass.Round(new(0,0,Width-1,Height-1),Px(b.Radius));g.DrawPath(edge,outline);
-  int offset=history.Count>0?Px(36):0;
-  string caption=current==null?b.Name:b.Name+"  ·  "+(Path.GetFileName(current) is {Length:>0} namePart?namePart:current);
-  int w=Math.Min(Math.Max(1,Width-Px(170)-offset),(int)Math.Ceiling(g.MeasureString(caption,heading).Width));
-  Glass.Text(g,caption,heading,new(Px(19)+offset,0,w,Header),ink,true);
-  Glass.Pill(g,new(Px(25)+offset+w,Px(15),Px(32),Px(22)),Px(11),wash);
-  Glass.Text(g,paths.Count.ToString(),small,new(Px(25)+offset+w,Px(15),Px(32),Px(22)),ink);
-  void Button(int x,string glyph){
-   Rectangle r=ButtonRect(x);
-   if(r.Contains(mouse))Glass.Pill(g,r,Px(10),wash);
-   Glass.Text(g,glyph,symbol,r,ink);
-  }
-  if(offset>0)Button(Px(10),"\uE72B");
-  Button(Width-Px(82),"\uE712");Button(Width-Px(45),b.Closed?"\uE70D":"\uE70E");
+  if(clip.Top<Header)DrawHeader(g,ink,bright);
   if(b.Closed)return;
-  if(b.Details)DrawDetails(g,null,new Rectangle(LeftPad,Header,Cell,Px(28)),ink);
+  if(b.Details&&clip.Top<ContentTop)DrawDetails(g,null,new Rectangle(LeftPad,Header,Cell,Px(28)),ink);
   if(paths.Count==0){
    int y=ContentTop+(Height-ContentTop)/2;
-   Glass.Text(g,"\uE8B7",symbol,new(0,y-Px(32),Width,Px(26)),ink);
-   Glass.Text(g,current==null?"拖入文件、文件夹或快捷方式":unavailable?"无法访问映射目录":"文件夹为空",body,new(0,y-Px(3),Width,Px(24)),ink);
+   bool filtered=search!=null&&search.TextLength>0;
+   if(Height-ContentTop>=Px(84))Style.Folder(g,new((Width-Px(38))/2,y-Px(36),Px(38),Px(38)));
+   string message=unavailable?"无法访问文件夹 · F5 重试":filtered?"没有匹配的文件":loading?"正在读取…":current==null?"将文件或文件夹拖到这里":"文件夹为空";
+   Glass.Text(g,message,body,new(Px(6),y+(Height-ContentTop>=Px(84)?Px(5):-Px(12)),Width-Px(12),Px(24)),Color.FromArgb(209,ink));
   }
   for(int j=0;j<slots.Length;j++){
    var r=Tile(scroll*Columns+j);
    if(!clip.IntersectsWith(r))continue;
    var slot=slots[j];
-   if(slot.Selected)PaintSelection(g,r,bright);
+   if(slot.Drop)Glass.Pill(g,Rectangle.Inflate(r,-Px(2),-Px(1)),Px(9),Color.FromArgb(75,Style.Accent(!bright)));
+   else if(slot.Selected)PaintSelection(g,r,bright);
    else if(slot.Hover)Glass.Pill(g,Rectangle.Inflate(r,-Px(2),-Px(2)),Px(12),wash);
    DrawFile(g,slot.Path,r,ink);
   }
@@ -335,19 +338,34 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    using var fill=new SolidBrush(Color.FromArgb(42,116,124,131));
    g.FillRectangle(fill,marquee);g.DrawRectangle(Pens.SlateGray,marquee);
   }
-  if(Max>0){
-   int track=Height-ContentTop-Px(22),len=Math.Max(Px(15),track*Page/Rows);
-   Glass.Pill(g,new(Width-Px(12),ContentTop+scroll*(track-len)/Max,Px(4),len),Px(2),Color.FromArgb(120,ink));
-  }
-  using var pen=new Pen(Color.FromArgb(110,ink),1.5f*uiDpi/96);
-  for(int d=5;d<=10;d+=5)g.DrawLine(pen,Width-Px(10+d),Height-Px(10),Width-Px(10),Height-Px(10+d));
+  if(Max>0)Glass.Pill(g,ScrollThumb,Px(2),Color.FromArgb(99,ink));
  }
- void Fold(){b.Closed=!b.Closed;Place();Program.Save();}
- protected override void OnMouseWheel(MouseEventArgs e){
-  if(editor!=null)return;
-  int next=Math.Clamp(scroll-Math.Sign(e.Delta),0,Max);
+ void Fold(){CloseSearch();b.Closed=!b.Closed;Place();Program.Save();}
+ int wheelRemainder,scrollGrab;
+ Rectangle ScrollThumb{
+  get{
+   int track=Math.Max(1,Height-ContentTop-Px(12));
+   int len=Math.Min(track,Math.Max(Px(18),track*Page/Math.Max(1,Rows)));
+   int y=ContentTop+(int)((long)scroll*(track-len)/Math.Max(1,Max));
+   return new(Width-Px(10),y,Px(4),len);
+  }
+ }
+ void ScrollTo(int value){
+  int next=Math.Clamp(value,0,Max);
   if(next==scroll)return;
-  scroll=next;Invalidate(new Rectangle(0,ContentTop,Width,Height-ContentTop));
+  scroll=next;tip.SetToolTip(this,Hint(mouse,Hit(mouse)));
+  Invalidate(new Rectangle(0,ContentTop,Width,Height-ContentTop));
+ }
+ void TrackScroll(int y){
+  int span=Math.Max(1,Height-ContentTop-Px(12)-ScrollThumb.Height);
+  ScrollTo((int)Math.Round((y-ContentTop-scrollGrab)*(double)Max/span));
+ }
+ protected override void OnMouseWheel(MouseEventArgs e){
+  if(editor!=null||b.Closed)return;
+  wheelRemainder+=e.Delta;
+  int ticks=wheelRemainder/SystemInformation.MouseWheelScrollDelta;
+  wheelRemainder%=SystemInformation.MouseWheelScrollDelta;
+  if(ticks!=0)ScrollTo(scroll-ticks);
  }
  protected override void OnMouseLeave(EventArgs e){mouse=new(-1,-1);tip.SetToolTip(this,null);Invalidate();}
  protected override void OnDeactivate(EventArgs e){
@@ -358,48 +376,67 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
  protected override void OnMouseDown(MouseEventArgs e){
   if(e.Y<Header&&selected.Count!=0)ClearItems();
 
-  menuPending=false;
+  pendingAction=ActionButton.None;
   if(editor!=null){FinishRename(true);if(editor!=null)return;}
+  if(e.Button==MouseButtons.XButton1){Navigate(null);return;}
+  if(e.Button==MouseButtons.XButton2){Forward();return;}
   if(e.Button!=MouseButtons.Left)return;
   Focus();start=Cursor.Position;initial=Bounds;pressed=Hit(e.Location);
-  resizing=Snap.Hit(e.Location,ClientSize,b.Closed,uiDpi);
+  resizing=ActionAt(e.Location)==ActionButton.None?Snap.Hit(e.Location,ClientSize,b.Closed,uiDpi):Edge.None;
   if(resizing!=Edge.None){pressed=-1;mode=2;Capture=true;Lift();return;}
   if(b.Details&&e.Y>=Header&&e.Y<ContentTop){SortAt(e.X);return;}
   if(e.Y<Header){
-   if(history.Count>0&&e.X<Px(48)){Navigate(null);return;}
-   if(e.X>=Width-Px(49)){Fold();return;}
-   if(e.X>=Width-Px(86)){menuPending=true;return;}
+   pendingAction=ActionAt(e.Location);
+   if(pendingAction!=ActionButton.None)return;
+   if(search!=null)return;
    if(e.Clicks==2){Fold();return;}
    mode=1;dragDpi=uiDpi;Lift();
   }
-  else if(e.X>Width-Px(13)&&Max>0)mode=3;
+  else if(e.X>=Width-Px(14)&&Max>0){
+   mode=3;var thumb=ScrollThumb;
+   scrollGrab=e.Y>=thumb.Top&&e.Y<thumb.Bottom?e.Y-thumb.Top:thumb.Height/2;
+   TrackScroll(e.Y);
+  }
   else BeginSelection(e);
  }
- bool menuPending;
+ ActionButton pendingAction;
+ void ShowBoxMenu(Point point){
+  Capture=false;CompactMenu.Dismiss();
+  Flyout.ResizeFor(menu,Dpi.At(point),Screen.FromPoint(point).WorkingArea.Height);
+  var pos=CompactMenu.Fit(point,menu.Size,Screen.FromPoint(point).WorkingArea);
+  menu.Show(this,PointToClient(pos));
+ }
  protected override void OnMouseUp(MouseEventArgs e){
-  if(menuPending){
-   menuPending=false;
-   if(e.Button==MouseButtons.Left&&e.Y<Header&&e.X>=Width-Px(86)&&e.X<Width-Px(49)){
-    Capture=false;CompactMenu.Dismiss();
-    var point=PointToScreen(new Point(Width-Px(85),Px(45)));
-    Flyout.ResizeFor(menu,Dpi.At(point),Screen.FromPoint(point).WorkingArea.Height);
-    var pos=CompactMenu.Fit(point,menu.Size,Screen.FromPoint(point).WorkingArea);
-    menu.Show(this,PointToClient(pos));
+  if(pendingAction!=ActionButton.None){
+   var action=pendingAction;pendingAction=ActionButton.None;
+   if(e.Button!=MouseButtons.Left||ActionAt(e.Location)!=action)return;
+   tip.Hide(this);
+   switch(action){
+    case ActionButton.Back:Navigate(null);break;
+    case ActionButton.Folder:Program.Open(Destination);break;
+    case ActionButton.View:SetDetails(!b.Details);break;
+    case ActionButton.Search:FindFiles();break;
+    case ActionButton.Clear:CloseSearch();break;
+    case ActionButton.Fold:Fold();break;
+    case ActionButton.Menu:
+     var button=ActionRect(action);
+     ShowBoxMenu(PointToScreen(new Point(button.Left,button.Bottom+Px(4))));break;
    }
    return;
   }
   if(e.Button==MouseButtons.Right){
    Capture=false;
    ShellMenu.SetForegroundWindow(Handle);
+   if(e.Y<Header){ShowBoxMenu(PointToScreen(e.Location));return;}
    int hit=Hit(e.Location);
    if(hit<0){
     ClearItems();
-    menu.Close();
+    boxMenu?.Close();
     var at=PointToScreen(e.Location);
     BeginInvoke(()=>CompactMenu.Show(this,[],at));
    }
    else{
-    menu.Close();tip.Hide(this);
+    boxMenu?.Close();tip.Hide(this);
     var point=PointToScreen(e.Location);
     var clicked=paths[hit];
     BeginInvoke(()=>{
@@ -413,7 +450,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   collapse=false;
   if(mode==4){marquee=Rectangle.Empty;Invalidate();}
   if(mode==1&&hasMotion)pendingCursor=PointToScreen(e.Location);
-  if(mode is 1 or 2){ReleaseLift();Program.Save();}
+  if(mode is 1 or 2){ReleaseLift();if(Bounds!=initial)Program.Save();}
   mode=0;pressed=-1;
  }
  protected override void OnMouseMove(MouseEventArgs e){
@@ -423,20 +460,21 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
   }
   var previous=mouse;
   int old=Hit(mouse);mouse=e.Location;int index=Hit(mouse);
-  if(old!=index)tip.SetToolTip(this,index<0?null:Path.GetFileName(paths[index]));
-  var edge=mode==2?resizing:Snap.Hit(e.Location,ClientSize,b.Closed,uiDpi);
+  bool actionChanged=ActionAt(previous)!=ActionAt(mouse);
+  if(old!=index||actionChanged||(previous.Y<Header)!=(mouse.Y<Header))tip.SetToolTip(this,Hint(mouse,index));
+  var edge=mode==2?resizing:ActionAt(mouse)==ActionButton.None?Snap.Hit(e.Location,ClientSize,b.Closed,uiDpi):Edge.None;
   Cursor=edge switch{
    Edge.Left or Edge.Right=>Cursors.SizeWE,
    Edge.Top or Edge.Bottom=>Cursors.SizeNS,
    (Edge.Left|Edge.Top) or (Edge.Right|Edge.Bottom)=>Cursors.SizeNWSE,
    (Edge.Left|Edge.Bottom) or (Edge.Right|Edge.Top)=>Cursors.SizeNESW,
-   _=>b.Details&&e.Y>=Header&&e.Y<ContentTop?Cursors.Hand:e.Y<Header?(e.X>Width-Px(86)?Cursors.Hand:Cursors.SizeAll):index>=0?Cursors.Hand:Cursors.Default
+   _=>b.Details&&e.Y>=Header&&e.Y<ContentTop?Cursors.Hand:e.Y<Header?(ActionAt(mouse)!=ActionButton.None?Cursors.Hand:Cursors.SizeAll):index>=0?Cursors.Hand:Cursors.Default
   };
   if(e.Button!=MouseButtons.Left){
-   if(old!=index||previous.Y<Header||mouse.Y<Header){
+   if(old!=index||actionChanged){
     if(old>=0)Invalidate(Tile(old));
     if(index>=0)Invalidate(Tile(index));
-    if(previous.Y<Header||mouse.Y<Header)Invalidate(new Rectangle(0,0,Width,Header));
+    if(actionChanged)Invalidate(new Rectangle(0,0,Width,Header));
    }
    return;
   }
@@ -452,7 +490,7 @@ partial class Fence:Form { [DllImport("user32")] static extern bool SetWindowPos
    Place();
   }
   else if(mode==4)Marquee(e.Location);
-  else if(mode==3)scroll=Math.Clamp((e.Y-ContentTop)*Rows/(Height-ContentTop-Px(22))-Page/2,0,Max);
+  else if(mode==3)TrackScroll(e.Y);
   else if(pressed>=0&&pressed<paths.Count&&Math.Abs(dx)+Math.Abs(dy)>Px(6)){
    pressed=-1;collapse=false;
    var files=Selection();

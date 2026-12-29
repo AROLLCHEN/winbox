@@ -19,6 +19,7 @@ static class CompactMenu {
   }
  }
  static UI.ContextMenu? active;
+ static W.ResourceDictionary? theme;
  public static void Raise(){
   if(active is {IsOpen:true} menu&&W.PresentationSource.FromVisual(menu) is HwndSource source&&!source.IsDisposed)
    SetWindowPos(source.Handle,-1,0,0,0,0,0x213);
@@ -46,12 +47,12 @@ static class CompactMenu {
    StaysOpen=false,FontSize=14
   };
   active=menu;
-  menu.Resources.MergedDictionaries.Add(new W.ResourceDictionary{
+  menu.Resources.MergedDictionaries.Add(theme??=new W.ResourceDictionary{
    Source=new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.xaml")
   });
   Media.Brush Brush(byte r,byte g,byte b)=>new Media.SolidColorBrush(Media.Color.FromRgb(r,g,b));
-  var bg=Program.Dark?Brush(36,38,42):Brush(250,250,251);
-  var ink=Program.Dark?Media.Brushes.WhiteSmoke:Brush(26,29,34);
+  var bg=Brush(Flyout.Surface.R,Flyout.Surface.G,Flyout.Surface.B);
+  var ink=Brush(Flyout.Ink.R,Flyout.Ink.G,Flyout.Ink.B);
   var line=Program.Dark?Brush(73,76,82):Brush(213,216,222);
   menu.Background=bg;menu.Foreground=ink;
   var border=new W.FrameworkElementFactory(typeof(UI.Border));
@@ -93,7 +94,6 @@ static class CompactMenu {
    owner.BeginInvoke(()=>{
     try{action();}
     catch(Exception e){MessageBox.Show(e.Message,"WinBox");}
-    Program.Scan();
    });
   }
   UI.TextBlock Icon(string code)=>new(){Text=code,Foreground=ink,FontFamily=new System.Windows.Media.FontFamily("Segoe Fluent Icons"),FontSize=16,VerticalAlignment=W.VerticalAlignment.Center};
@@ -105,7 +105,8 @@ static class CompactMenu {
   if(items.Length==0){
    Row("打开当前文件夹","\uE8B7",()=>Program.Open(folder));
    Row(owner.Details?"切换为图标":"切换为详细信息","\uE8FD",()=>owner.SetDetails(!owner.Details));
-   Row("刷新","\uE72C",Program.Scan);
+   Row("查找文件","\uE721",owner.FindFiles);
+   Row("刷新","\uE72C",owner.RefreshHere);
    menu.Items.Add(new UI.Separator{Background=line,Height=1,Margin=new W.Thickness(6,4,6,4)});
    bool paste=false;
    try{paste=Clipboard.ContainsFileDropList();}catch(ExternalException){}

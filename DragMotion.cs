@@ -16,15 +16,19 @@ partial class Fence {
   pendingCursor=cursor;
   if(!waitingForFrame)DrainMotion(motionId);
  }
- async void DrainMotion(int id){
+ void DrainMotion(int id){
+  if(id!=motionId)return;
+  if(pendingCursor is not Point next){waitingForFrame=false;return;}
   waitingForFrame=true;
-  while(pendingCursor is Point next){
-   pendingCursor=null;
-   MoveBox(next);
-   await Task.Run(WaitForDesktopFrame);
-   if(id!=motionId)return;
-  }
-  waitingForFrame=false;
+  pendingCursor=null;
+  MoveBox(next);
+  // A nested message loop can leave SynchronizationContext.Current null.
+  // Marshal via this HWND so a queued frame never races release/disposal.
+  ThreadPool.QueueUserWorkItem(_=>{
+   WaitForDesktopFrame();
+   try{BeginInvoke(()=>DrainMotion(id));}
+   catch(InvalidOperationException){/* Handle was destroyed during DwmFlush. */}
+  });
  }
  void CancelMotion(){
   motionId++;

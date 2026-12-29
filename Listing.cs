@@ -34,11 +34,12 @@ partial class Fence {
  }
  internal void ApplyListing(Dictionary<string,Metadata> next){
   if(editor!=null&&!finishing)return;
-  bool sameNames=paths.Count==next.Count;
+  var source=unfiltered??paths;
+  bool sameNames=source.Count==next.Count;
   int changes=0;
   string? changed=null;
   if(sameNames){
-   foreach(string path in paths){
+   foreach(string path in source){
     if(!next.TryGetValue(path,out var item)){sameNames=false;break;}
     if(!metadata.TryGetValue(path,out var old)||item!=old){changes++;changed=path;}
    }
@@ -49,12 +50,13 @@ partial class Fence {
    icons[path].Dispose();icons.Remove(path);
   }
   metadata=next;
-  if(!sameNames){
+  if(!sameNames||search!=null){
    var names=next.Keys;
    var list=b.SortColumn>=0?names.ToList():current==null?
     names.OrderBy(p=>Path.GetFileName(p)).ToList():
     names.OrderByDescending(p=>next[p].Folder).ThenBy(p=>Path.GetFileName(p)).ToList();
    Fill(list);
+   Invalidate();
   }else{
    if(b.SortColumn>0&&changes==1)Reposition(changed!);
    else if(b.SortColumn>0)paths=Sorted(paths);
@@ -64,6 +66,8 @@ partial class Fence {
  // A write usually changes one row. The other rows are still sorted.
  void Reposition(string path){
   var item=metadata[path];
+  string? focused=focus>=0&&focus<paths.Count?paths[focus]:null;
+  string? anchored=anchor>=0&&anchor<paths.Count?paths[anchor]:null;
   paths.Remove(path);
   int low=0,high=paths.Count;
   while(low<high){
@@ -79,5 +83,7 @@ partial class Fence {
    if(cmp<0)high=mid;else low=mid+1;
   }
   paths.Insert(low,path);
+  if(focused!=null)focus=paths.IndexOf(focused);
+  if(anchored!=null)anchor=paths.IndexOf(anchored);
  }
 }

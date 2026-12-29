@@ -28,7 +28,10 @@ partial class Fence {
     var tick=Stopwatch.GetTimestamp();
     MoveTo(x,y);
     if(i>=0)times[i]=Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
-    if(Left!=first.X+x||Top!=first.Y+y||scene?.Bounds!=Bounds)bad++;
+    // At 125% scaling the last two samples can reach the taskbar.
+    int expectedX=Math.Clamp(first.X+x,area.Left,area.Right-Width);
+    int expectedY=Math.Clamp(first.Y+y,area.Top,area.Bottom-Height);
+    if(Left!=expectedX||Top!=expectedY||scene?.Bounds!=Bounds||!area.Contains(Bounds))bad++;
    }
    bytes=(GC.GetAllocatedBytesForCurrentThread()-bytes)/times.Length;
    Array.Sort(times);
@@ -115,6 +118,24 @@ partial class Fence {
   OnMouseCaptureChanged(EventArgs.Empty);
   CheckEnd(new(final.X+10,final.Y+12));
   Console.WriteLine("PASS latest cursor on release and capture loss, no late movement");
+  Begin();
+  var sync=SynchronizationContext.Current;
+  var ownerThread=Environment.CurrentManagedThreadId;
+  bool wrongThread=false;
+  void Moved(object? sender,EventArgs args)=>wrongThread|=Environment.CurrentManagedThreadId!=ownerThread;
+  LocationChanged+=Moved;
+  try{
+   SynchronizationContext.SetSynchronizationContext(null);
+   QueueMotion(new(start.X-10,start.Y));
+   QueueMotion(new(start.X-20,start.Y));
+   Thread.Sleep(65);
+   if(Left!=initial.Left-10||wrongThread)throw new Exception("Queued frame bypassed the UI thread");
+  }finally{SynchronizationContext.SetSynchronizationContext(sync);LocationChanged-=Moved;}
+  var wait=Stopwatch.StartNew();
+  while(wait.ElapsedMilliseconds<1000&&Left!=initial.Left-20){Application.DoEvents();Thread.Sleep(1);}
+  if(Left!=initial.Left-20)throw new Exception("Missing queued frame");
+  End();
+  Console.WriteLine("PASS pending frames stay on UI thread without ambient context");
   Hide();
  }
 }
